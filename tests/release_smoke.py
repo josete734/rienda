@@ -74,7 +74,8 @@ def exercise(link, fixture):
     if fixture:
         # Only the standalone GTK fixture on this private Xvfb display is eligible.
         target = None
-        for _ in range(25):
+        for _ in range(40):
+            assert fixture.poll() is None, "GTK test process exited unexpectedly"
             offered = panel("windows", ticket=ticket)["windows"]
             target = next((w["id"] for w in offered if w["title"] == "Paper Boat Test"), None)
             if target:
@@ -121,7 +122,8 @@ def run(directory):
     host = subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         if native:
-            fixture = subprocess.Popen([sys.executable, "tests/linux_smoke.py", "window"], env=env)
+            from linux_smoke import start_fixture
+            fixture = start_fixture(env)
             for _ in range(100):
                 if (root / "launch").is_file() and (root / "launch").stat().st_size:
                     break

@@ -114,4 +114,7 @@ jobs:
           tar -xzf "dist/Rienda-Linux-$arch.tar.gz" -C dist
           cmp dist/pkg/usr/bin/rienda dist/Rienda/rienda
           dist/Rienda/rienda --version
-          dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/release_smoke.py dist/pkg/usr/bin/rienda
+          for binary in dist/pkg/usr/bin/rienda dist/Rienda/rienda; do
+            echo "Testing $binary on a fresh desktop"
+            dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/release_smoke.py "$binary"
+          done

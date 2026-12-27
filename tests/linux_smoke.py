@@ -2,6 +2,7 @@
 import ctypes as C
 import json
 import os
+import selectors
 import subprocess
 import sys
 import time
@@ -42,17 +43,36 @@ def fixture():
     get_text = api("gtk_entry_get_text", S, P)
     get_active = api("gtk_toggle_button_get_active", I, P)
     events = api("gtk_main_iteration_do", I, I)
+    mapped = api("gtk_widget_get_mapped", I, P)
+    announced = False
     until = time.monotonic() + 40
     while time.monotonic() < until:
         events(False)
+        if not announced and mapped(root) and mapped(note) and mapped(button):
+            print("ready", flush=True)
+            announced = True
         if get_active(button) and get_text(note) == b"Ready":
             return
         time.sleep(0.005)
     raise RuntimeError("GTK did not receive both actions")
 
 
+def start_fixture(env=None):
+    """Wait for GTK to map the actual controls before the first AT-SPI query."""
+    child = subprocess.Popen(
+        [sys.executable, __file__, "window"], env=env, stdout=subprocess.PIPE,
+    )
+    with selectors.DefaultSelector() as selector:
+        selector.register(child.stdout, selectors.EVENT_READ)
+        if selector.select(timeout=15) and child.stdout.readline() == b"ready\n":
+            return child
+    child.kill()
+    child.wait()
+    raise RuntimeError("GTK did not map the test window")
+
+
 def verify():
-    child = subprocess.Popen([sys.executable, __file__, "window"])
+    child = start_fixture()
     bridge = subprocess.Popen(
         [sys.executable, "-I", "-S", "-u", "native/linux/bridge.py"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
