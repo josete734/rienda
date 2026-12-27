@@ -16,7 +16,7 @@ struct WebPanel {
         Task { @MainActor in
             do {
                 try await run()
-                print("Published WebKit panel: loaded, approved practice, toggled lamp, stopped, changed theme.")
+                print("Published WebKit panel: loaded, approved practice, toggled lamp, stopped, changed theme and language.")
                 exit(0)
             } catch {
                 // A failed navigation may carry the launch ticket in its URL.
@@ -88,6 +88,13 @@ struct WebPanel {
         try await click("nav-settings")
         try await click("theme-dark")
         try await wait("dark theme", "document.documentElement.dataset.theme === 'dark'")
+        for (code, title) in [("es", "Ajustes"), ("en", "Settings")] {
+            _ = try await web.evaluateJavaScript("""
+                document.querySelector('#language').value = '\(code)';
+                document.querySelector('#language').dispatchEvent(new Event('change', { bubbles: true }));
+                """)
+            try await wait("language \(code)", "document.documentElement.lang === '\(code)' && document.querySelector('.topbar h1').textContent === '\(title)' && !running")
+        }
         panel.orderOut(nil)
     }
 }

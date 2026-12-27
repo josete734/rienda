@@ -49,6 +49,7 @@ jobs:
           go test -count=1 -cover ./...
           node --check ui/app.js
           node --check ui/strings.js
+          node tests/strings.cjs
       - name: Check for data races
         if: runner.os == 'Linux'
         run: go test -race -count=2 ./...
