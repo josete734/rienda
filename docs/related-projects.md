@@ -1,5 +1,7 @@
 # Desktop access for AI agents
 
+[Español](related-projects.es.md)
+
 Giving an agent desktop tools is already possible. Rienda focuses on a smaller question. When the agent asks to act, can a person on the computer or a paired phone make a clear, time-limited choice about exactly one window?
 
 These projects explore different parts of the problem. The descriptions follow their own documentation. We have not independently audited their security or tested all their features.
