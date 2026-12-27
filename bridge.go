@@ -35,7 +35,7 @@ func (b *pipeBridge) listen() {
 		}
 		if response.ID == "" {
 			switch response.Op {
-			case "open", "stop", "quit":
+			case "open", "stop", "lock", "unlock", "quit":
 				b.event(response.Op)
 			}
 			continue

@@ -46,7 +46,8 @@ type hub struct {
 	driver        driver
 	now           func() time.Time
 	session       *access
-	paused        bool
+	paused        bool // chosen by the owner
+	locked        bool // reported by the system
 	logbook       []event
 	lastSeen      map[string]time.Time
 	cooldown      map[string]time.Time
@@ -101,7 +102,11 @@ func (h *hub) expire() {
 	t := h.now()
 	s := h.session
 	if s != nil && !t.Before(s.Deadline) {
-		h.end("expired")
+		if s.Mode == "" {
+			h.end("unanswered")
+		} else {
+			h.end("expired")
+		}
 	} else if s != nil && !s.Idle.IsZero() && !t.Before(s.Idle) {
 		h.end("idle")
 	}
@@ -119,18 +124,28 @@ func (h *hub) stop(reason string) {
 	defer h.mu.Unlock()
 	h.end(reason)
 }
+
+// Resuming by hand also clears the lock, so a missed unlock event can't strand the owner.
 func (h *hub) setPaused(v bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if v == h.paused {
-		return
-	}
-	h.paused = v
-	if v {
+	h.suspend(v, h.locked && v, "paused", "resumed")
+}
+
+// Locking the computer suspends access. Unlocking never lifts the owner's own pause.
+func (h *hub) setLocked(v bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.suspend(h.paused, v, "locked", "unlocked")
+}
+func (h *hub) suspend(paused, locked bool, on, off string) {
+	before := h.paused || h.locked
+	h.paused, h.locked = paused, locked
+	if after := paused || locked; after && !before {
 		h.end("stopped")
-		h.log("paused", "", "")
-	} else {
-		h.log("resumed", "", "")
+		h.log(on, "", "")
+	} else if before && !after {
+		h.log(off, "", "")
 	}
 }
 
@@ -159,6 +174,9 @@ func (h *hub) request(c credential, task, mode string) (object, error) {
 	if h.paused {
 		return nil, fault("paused")
 	}
+	if h.locked {
+		return nil, fault("locked")
+	}
 	if !labelOK(task, 140) || (mode != "read" && mode != "control") {
 		return nil, fault("invalid_request")
 	}
@@ -180,11 +198,15 @@ func (h *hub) request(c credential, task, mode string) (object, error) {
 			return nil, fault("please_wait")
 		}
 	}
-	if h.session != nil {
-		return nil, fault("busy")
-	}
 	if h.cfg.Preferences.ReadOnly && mode == "control" {
 		return nil, fault("read_only")
+	}
+	if h.session != nil {
+		// A real agent takes over from the owner's own simulation.
+		if h.session.Owner != "practice" || c.ID == "practice" {
+			return nil, fault("busy")
+		}
+		h.end("finished")
 	}
 	s := &access{
 		ID: secret(), Ticket: secret(), Owner: c.ID, Name: c.Name,
@@ -429,7 +451,7 @@ func (h *hub) snapshot(phone bool) object {
 		}
 	}
 	p := h.cfg.Preferences
-	o := object{"now": millis(h.now()), "preferences": p, "session": current, "paused": h.paused, "version": version}
+	o := object{"now": millis(h.now()), "preferences": p, "session": current, "paused": h.paused || h.locked, "locked": h.locked && !h.paused, "version": version}
 	if phone {
 		return o
 	}

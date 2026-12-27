@@ -31,10 +31,8 @@ const words = {
   stop: ["Detener", "Stop"],
   paused: ["En pausa", "Paused"],
   closed: ["Sin acceso activo", "No active access"],
-  offline: ["Sin conexión", "Disconnected"],
   active: ["Compartiendo", "Sharing"],
   pending: ["Solicitud pendiente", "Request pending"],
-  allSet: ["Todo listo", "Ready"],
   idleTitle: ["Tú tienes el control.", "You’re in control."],
   idleIntro: [
     "Conecta un agente y elige qué ventana puede usar y durante cuánto tiempo.",
@@ -49,6 +47,12 @@ const words = {
   pauseText: [
     "Los agentes no pueden solicitar acceso. Al reanudar, tendrán que volver a pedir permiso.",
     "Agents can’t request access. When you resume, they’ll need to ask again.",
+  ],
+  locked: ["Bloqueado", "Locked"],
+  lockTitle: ["Equipo bloqueado", "Computer locked"],
+  lockText: [
+    "Desbloquea {0} para que los agentes puedan volver a solicitar acceso.",
+    "Unlock {0} so agents can request access again.",
   ],
   pauseConfirm: ["Pausar y detener", "Pause and stop"],
   introPair: ["Conectar agente", "Connect agent"],
@@ -65,8 +69,8 @@ const words = {
   lightOn: ["Luz encendida.", "Light on."],
   lightOff: ["Luz apagada.", "Light off."],
   practiceDone: [
-    "El agente ha pulsado el interruptor. Puedes volver a pulsarlo o terminar la prueba.",
-    "The agent pressed the switch. Toggle it again or finish the test.",
+    "Rienda ha pulsado el interruptor como lo haría un agente. Ningún agente real ha intervenido.",
+    "Rienda pressed the switch the way an agent would. No real agent was involved.",
   ],
   practiceOnly: [
     "La luz está apagada. El permiso de solo lectura impide cambiarla.",
@@ -83,7 +87,7 @@ const words = {
   readOnly: ["Solo lectura", "Read only"],
   readNote: [
     "Impide que los agentes pulsen botones o editen texto.",
-    "Prevent agents from pressing buttons or editing text.",
+    "Prevents agents from pressing buttons or editing text.",
   ],
   phone: ["Aprobar desde el móvil", "Approve from your phone"],
   phoneHint: ["Revisa las solicitudes estés donde estés.", "Review requests wherever you are."],
@@ -93,10 +97,15 @@ const words = {
   link: ["Vincular móvil", "Pair phone"],
   linked: ["Vinculado", "Paired"],
   allow: ["Permitir", "Allow"],
-  allowDemo: ["Permitir prueba", "Allow test"],
+  allowDemo: ["Permitir prueba", "Allow practice"],
   decline: ["Rechazar", "Decline"],
   review: ["Revisar solicitud", "Review request"],
-  requested: ["Solicita acceso", "Requests access"],
+  missed: ["La solicitud ha caducado", "The request expired"],
+  missedBody: [
+    "Nadie respondió en 2 minutos y no se compartió nada. Pide al agente que vuelva a solicitar acceso.",
+    "Nobody answered within 2 minutes and nothing was shared. Ask the agent to request access again.",
+  ],
+  requestGone: ["La solicitud ya no está activa.", "The request is no longer active."],
   control: ["Leer y controlar", "Read and control"],
   read: ["Solo lectura", "Read only"],
   readDesc: [
@@ -120,11 +129,6 @@ const words = {
     "Rienda needs Accessibility permission on your Mac. Grant it in System Settings and try again.",
   ],
   grantMac: ["Pedir permiso en el Mac", "Request permission on Mac"],
-  viewing: ["Compartes una ventana", "Sharing one window"],
-  liveHint: [
-    "El acceso se limita a esta ventana. Pulsa Detener para cerrar la sesión.",
-    "Access is limited to this window. Press Stop to end the session.",
-  ],
   recent: ["Actividad de esta sesión", "This session’s activity"],
   ends: [
     "Termina a las {0} o tras 2 min de inactividad.",
@@ -217,7 +221,7 @@ const words = {
   remoteOn: ["Desconectar", "Disconnect"],
   remoteHelp: [
     "Necesitas Tailscale activo con HTTPS en esta red. Rienda usa el puerto 8443 mientras está abierta. No se publica en internet.",
-    "Tailscale must be connected and HTTPS enabled on the tailnet. Rienda uses port 8443 while open. No public internet access.",
+    "Tailscale must be connected and HTTPS enabled on the tailnet. Rienda uses port 8443 while open. Nothing is published to the internet.",
   ],
   remoteMobile: ["Móvil de confianza", "Trusted phone"],
   pairIntro: [
@@ -225,8 +229,8 @@ const words = {
     "Scan with a phone on the same Tailscale network. The link works once for two minutes.",
   ],
   pairPrivacy: [
-    "El móvil podrá ver solicitudes y títulos de ventanas, aprobar o detener el acceso durante 8 h.",
-    "The phone can see requests and window titles, approve or stop access for 8 hours.",
+    "Durante 8 h, el móvil podrá ver solicitudes y títulos de ventanas, y aprobar o detener el acceso.",
+    "For 8 hours, the phone can see requests and window titles, and approve or stop access.",
   ],
   pairing: ["Vincular móvil", "Pair phone"],
   unpair: ["Desvincular", "Unpair"],
@@ -243,13 +247,9 @@ const words = {
     "Activa el acceso remoto para vincular un móvil.",
     "Enable remote access to pair a phone.",
   ],
-  netUnavailable: [
-    "Para conectar desde otro equipo, activa primero el acceso remoto.",
-    "To connect from another computer, first enable remote access.",
-  ],
   remoteAgent: ["Servidor MCP privado", "Private MCP server"],
   remoteKey: [
-    "En Agentes, crea una conexión «Desde otro equipo». Las claves locales solo funcionan en este ordenador.",
+    "En Agentes, crea una conexión «Desde otro equipo». Las claves locales solo funcionan en este equipo.",
     "In Agents, create a connection for “From another computer”. Local keys only work on this computer.",
   ],
   waitingPhone: ["Esperando solicitudes", "Waiting for requests"],
@@ -267,7 +267,6 @@ const words = {
     "Últimos 100 eventos de esta ejecución. Sin títulos, texto ni claves. Se borran al salir.",
     "Last 100 events since launch. No titles, text or keys. Cleared on quit.",
   ],
-  appearance: ["Apariencia", "Appearance"],
   theme: ["Tema", "Theme"],
   auto: ["Sistema", "System"],
   light: ["Claro", "Light"],
@@ -299,7 +298,6 @@ const words = {
   ],
   ended: ["Rienda se ha cerrado", "Rienda has quit"],
   endedHint: ["Puedes cerrar esta pestaña.", "You can close this tab."],
-  busyLabel: ["Un momento…", "One moment…"],
   closeLink: ["Cerrar sin copiar la clave", "Close without copying the key"],
   confirmClose: [
     "Para volver a conectar este agente tendrás que revocar su clave y crear otra.",
@@ -324,6 +322,7 @@ const eventNames = {
   requested: ["Solicitud recibida", "Access requested"],
   granted: ["Permiso concedido", "Access granted"],
   denied: ["Solicitud rechazada", "Request denied"],
+  unanswered: ["Solicitud caducada sin respuesta", "Request expired unanswered"],
   expired: ["Permiso caducado", "Access expired"],
   idle: ["Sesión cerrada por inactividad", "Idle session ended"],
   stopped: ["Acceso detenido", "Access stopped"],
@@ -337,6 +336,8 @@ const eventNames = {
   settings_changed: ["Sesión cerrada al cambiar permisos", "Session ended after permissions changed"],
   paused: ["Acceso en pausa", "Access paused"],
   resumed: ["Acceso reanudado", "Access resumed"],
+  locked: ["En pausa: equipo bloqueado", "Paused: computer locked"],
+  unlocked: ["Acceso reanudado al desbloquear", "Access resumed on unlock"],
   phone_paired: ["Móvil vinculado", "Phone paired"],
   phone_revoked: ["Móvil desvinculado", "Phone unpaired"],
   online: ["Acceso remoto activado", "Remote access enabled"],
@@ -375,7 +376,7 @@ const errors = {
   ],
   locked: ["Desbloquea el equipo y vuelve a intentarlo.", "Unlock the computer and try again."],
   tailscale_missing: [
-    "No encuentro Tailscale en este ordenador. El modo local sigue disponible.",
+    "Tailscale no está instalado en este equipo. El acceso local sigue disponible.",
     "Tailscale isn’t installed on this computer. Local access still works.",
   ],
   tailscale_offline: [

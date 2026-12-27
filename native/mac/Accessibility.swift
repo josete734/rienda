@@ -76,7 +76,7 @@ final class AccessibilityBridge {
         return AXUIElementIsAttributeSettable(item, kAXValueAttribute as CFString, &allowed) == .success && allowed.boolValue
     }
 
-    private func isLocked() -> Bool {
+    static func isLocked() -> Bool {
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return true }
         return session["CGSSessionScreenIsLocked"] as? Bool == true ||
                session[kCGSessionOnConsoleKey as String] as? Bool == false
@@ -170,7 +170,7 @@ final class AccessibilityBridge {
             return [:]
         }
         guard AXIsProcessTrusted() else { return ["error": "permission"] }
-        guard !isLocked() else { return ["error": "locked"] }
+        guard !Self.isLocked() else { return ["error": "locked"] }
         if operation == "windows" { return listWindows() }
         guard let id = q["window"] as? String, let root = windows[id],
               string(root.handle, kAXRoleAttribute) == kAXWindowRole,
@@ -183,7 +183,7 @@ final class AccessibilityBridge {
         guard let ref = q["ref"] as? String, let target = controls[ref], target.root == id,
               belongs(target.element, to: root), string(target.element, kAXRoleAttribute) == target.role,
               !secure(target.element, role: target.role), label(target.element) == target.label,
-              !timeUp, !isLocked() else { return ["error": "stale"] }
+              !timeUp, !Self.isLocked() else { return ["error": "stale"] }
         let result: AXError
         switch operation {
         case "press" where canPress(target.element, target.role):

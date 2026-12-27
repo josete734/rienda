@@ -909,6 +909,7 @@ nav small {
 }
 /* Decisions and connection instructions. */
 dialog {
+  outline: none;
   border: none;
   background: var(--paper);
   color: var(--ink);

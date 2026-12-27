@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -95,8 +96,19 @@ func TestPhoneScopePairAndRevoke(t *testing.T) {
 	if state["agents"] != nil || state["events"] != nil {
 		t.Fatal("owner details leaked")
 	}
+	// Approving the simulation from the phone lights the lamp there too.
+	if _, e := h.request(credential{ID: "practice", Name: "Rienda"}, "Practice", "control"); e != nil {
+		t.Fatal(e)
+	}
+	post(t, phone, origin, "/api/decide", token, fmt.Sprintf(`{"ticket":%q,"mode":"control","window":%q}`, h.session.Ticket, demoID), nil, 200)
+	post(t, phone, origin, "/api/try", token, "{}", nil, 200)
+	if !h.session.Pad.On {
+		t.Fatal("practice approved from the phone never pressed the switch")
+	}
 	id, ticket := offer(t, h, c, "read")
+	post(t, phone, origin, "/api/try", token, "{}", nil, 400)
 	post(t, phone, origin, "/api/decide", token, fmt.Sprintf("{\"ticket\":%q,\"mode\":\"read\",\"window\":\"1\"}", ticket), nil, 200)
+	post(t, phone, origin, "/api/try", token, "{}", nil, 400)
 	out, _ := h.status(c.ID, id, false)
 	if out["state"] != "ready" {
 		t.Fatal(out)
@@ -517,6 +529,68 @@ func TestBusyDashboardPortAndSecondLaunch(t *testing.T) {
 		a.handler(tc.surface, tc.origin).ServeHTTP(w, req)
 		if w.Code != 404 || w.Header().Get("X-Rienda-Panel-Port") != "" {
 			t.Fatal("panel discovery on wrong surface")
+		}
+	}
+}
+
+func TestHostEventsAndStatus(t *testing.T) {
+	seen := make(chan string, 8)
+	newPipe(strings.NewReader(`{"op":"lock"}`+"\n"+`{"op":"unlock"}`+"\n"+`{"op":"shell"}`+"\n"), io.Discard, func(op string) { seen <- op })
+	for _, want := range []string{"lock", "unlock", "quit"} {
+		if got := <-seen; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	h, c, _, _ := testHub(t)
+	h.cfg.Preferences.Language = "es"
+	check := func(want string) {
+		t.Helper()
+		if s := h.hostStatus(); s.Status != want || s.Language != "es" {
+			t.Fatalf("got %+v, want %q", s, want)
+		}
+	}
+	check("idle")
+	// The owner started the simulation, so the menu bar has nothing to announce.
+	if _, e := h.request(credential{ID: "practice", Name: "Rienda"}, "Practice", "control"); e != nil {
+		t.Fatal(e)
+	}
+	check("idle")
+	_, ticket := offer(t, h, c, "read")
+	check("pending")
+	if e := h.decide(ticket, "1", "read"); e != nil {
+		t.Fatal(e)
+	}
+	check("read")
+	h.setLocked(true)
+	check("paused")
+}
+
+func TestStartupFailuresAreDistinct(t *testing.T) {
+	broken := filepath.Join(t.TempDir(), "settings.json")
+	if e := os.WriteFile(broken, []byte("{"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	_, damaged := loadConfig(broken)
+	_, unreadable := loadConfig(filepath.Dir(broken))
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{{errPort, 3}, {damaged, 4}, {unreadable, 4}, {io.EOF, 1}} {
+		if got := exitCode(tc.err); got != tc.want {
+			t.Fatalf("%v exits with %d, want %d", tc.err, got, tc.want)
+		}
+	}
+}
+
+// The native packages carry their own copy of the version.
+func TestPackagedVersionsMatch(t *testing.T) {
+	for file, want := range map[string]string{
+		"native/mac/Info.plist":          "<key>CFBundleShortVersionString</key><string>" + version + "</string>",
+		"native/windows/rienda.manifest": `name="Rienda" version="` + version + `.0"`,
+	} {
+		data, e := os.ReadFile(file)
+		if e != nil || !strings.Contains(string(data), want) {
+			t.Errorf("%s does not declare %s (%v)", file, version, e)
 		}
 	}
 }

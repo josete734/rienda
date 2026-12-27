@@ -3,9 +3,6 @@ import Combine
 import SwiftUI
 import WebKit
 
-private let spanish = Locale.preferredLanguages.first?.hasPrefix("es") == true
-private func localizedLabel(_ en: String, _ es: String) -> String { spanish ? es : en }
-
 // The WKWebView is a local settings surface, not a general-purpose browser.
 final class LocalNavigation: NSObject, WKNavigationDelegate {
     private let panelPort: Int
@@ -40,6 +37,7 @@ final class PipeWriter {
 
 final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var phase = "idle"
+    @Published private var language = "auto"
     private var core: Process?
     private var writer: PipeWriter?
     private var window: NSWindow?
@@ -47,6 +45,12 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
     private var closing = false
     private let worker = DispatchQueue(label: "app.rienda.accessibility", qos: .userInitiated)
     private let bridge = AccessibilityBridge()
+
+    // The menu bar follows the language chosen in the panel.
+    func label(_ en: String, _ es: String) -> String {
+        let spanish = language == "auto" ? Locale.preferredLanguages.first?.hasPrefix("es") == true : language == "es"
+        return spanish ? es : en
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let executable = Bundle.main.url(forAuxiliaryExecutable: "rienda-core") else {
@@ -61,10 +65,13 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
         process.standardInput = input
         let channel = PipeWriter(input.fileHandleForWriting)
         writer = channel
+        let drained = DispatchGroup()
+        drained.enter()
         process.terminationHandler = { [weak self] task in
-            DispatchQueue.main.async {
+            // Read everything the core said first. Its last message sets the language of the alert.
+            drained.notify(queue: .main) {
                 guard let self, !self.closing else { return }
-                if task.terminationStatus != 0 { self.failed() } else { NSApp.terminate(nil) }
+                if task.terminationStatus != 0 { self.failed(task.terminationStatus) } else { NSApp.terminate(nil) }
             }
         }
         do { try process.run() } catch { failed(); return }
@@ -84,17 +91,43 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
                     self?.receive(body, writer: channel)
                 }
             }
+            drained.leave()
         }
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(lockSession),
-            name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(lockSession),
-            name: NSWorkspace.willSleepNotification, object: nil)
-        DistributedNotificationCenter.default().addObserver(self, selector: #selector(lockSession),
-            name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+        for (name, action) in [
+            (NSWorkspace.sessionDidResignActiveNotification, #selector(locked)),
+            (NSWorkspace.willSleepNotification, #selector(locked)),
+            (NSWorkspace.sessionDidBecomeActiveNotification, #selector(unlocked)),
+            (NSWorkspace.didWakeNotification, #selector(unlocked)),
+        ] { NSWorkspace.shared.notificationCenter.addObserver(self, selector: action, name: name, object: nil) }
+        // AppKit holds distributed notifications back while another app is in front, unless told otherwise.
+        for (name, action) in [
+            ("com.apple.screenIsLocked", #selector(locked)),
+            ("com.apple.screenIsUnlocked", #selector(unlocked)),
+        ] {
+            DistributedNotificationCenter.default().addObserver(self, selector: action, name: .init(name),
+                object: nil, suspensionBehavior: .deliverImmediately)
+        }
+        if AccessibilityBridge.isLocked() { locked() }
+    }
+
+    @objc private func locked() { writer?.send(["op": "lock"]) }
+
+    // Any process can post these notifications, and waking may end at the login
+    // screen. Trust the session state, which can take a moment to settle.
+    @objc private func unlocked() { confirmUnlock(attempts: 5) }
+    private func confirmUnlock(attempts: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            if !AccessibilityBridge.isLocked() { self?.writer?.send(["op": "unlock"]) }
+            else if attempts > 1 { self?.confirmUnlock(attempts: attempts - 1) }
+        }
     }
 
     private func receive(_ message: Message, writer: PipeWriter) {
         if let identifier = message["id"] as? String {
+            if message["op"] as? String == "permission" {
+                // Make way for the system prompt and System Settings.
+                DispatchQueue.main.async { [weak self] in self?.float(false) }
+            }
             worker.async { [bridge] in
                 var answer = bridge.handle(message)
                 answer["id"] = identifier
@@ -107,14 +140,24 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
                    let url = URL(string: text), LocalNavigation.allowed(url), url.fragment?.hasPrefix("open/") == true {
                     self.display(url)
                 } else if let value = message["status"] as? String {
+                    self.language = message["language"] as? String ?? "auto"
+                    guard value != self.phase else { return }
                     self.phase = value
+                    self.float(value == "pending")
                     if value == "pending" {
+                        self.window?.deminiaturize(nil)
                         self.window?.orderFrontRegardless()
-                        NSApp.requestUserAttention(.informationalRequest)
                     }
                 }
             }
         }
+    }
+
+    // A pending request stays above other apps and full-screen spaces until it is answered.
+    private func float(_ on: Bool) {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
+        window.level = on ? .floating : .normal
+        window.collectionBehavior = on ? [.canJoinAllSpaces, .fullScreenAuxiliary] : []
     }
 
     private func display(_ url: URL) {
@@ -139,7 +182,7 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
         show()
     }
 
-    @objc func lockSession() { writer?.send(["op": "stop"]) }
+    func pause() { writer?.send(["op": "stop"]) }
 
     func show() {
         guard let window else { writer?.send(["op": "open"]); return }
@@ -160,11 +203,24 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
         if let core, core.isRunning { core.terminate() }
     }
 
-    private func failed() {
+    // The core exits with 3 when its port is taken and 4 when it can't read the settings.
+    private func failed(_ code: Int32 = 1) {
         let error = NSAlert()
-        error.messageText = localizedLabel("Rienda couldn't start", "Rienda no se ha podido iniciar")
-        error.informativeText = localizedLabel("Check that port 47822 is available and reopen the complete app.",
-            "Comprueba que el puerto 47822 esté libre y vuelve a abrir la aplicación completa.")
+        error.messageText = label("Rienda couldn't start", "Rienda no se ha podido iniciar")
+        switch code {
+        case 3:
+            error.informativeText = label("Another app is using port 47822. Close it and open Rienda again.",
+                "Otra aplicación usa el puerto 47822. Ciérrala y vuelve a abrir Rienda.")
+        case 4:
+            error.informativeText = label("Rienda can't read its settings. Move or delete this file and open Rienda again.",
+                "Rienda no puede leer sus ajustes. Mueve o borra este archivo y vuelve a abrir Rienda.")
+                + "\n\n~/Library/Application Support/Rienda/settings.json"
+        default:
+            error.messageText = label("Rienda has stopped", "Rienda se ha detenido")
+            error.informativeText = label("Open it again. If this keeps happening, install the complete app again from the disk image.",
+                "Vuelve a abrirla. Si sigue ocurriendo, instala de nuevo la aplicación completa desde la imagen de disco.")
+        }
+        NSApp.activate()
         error.runModal()
         NSApp.terminate(nil)
     }
@@ -180,11 +236,11 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
     }
     var caption: String {
         switch phase {
-        case "control": return localizedLabel("Control active", "Control activo")
-        case "read": return localizedLabel("Read-only access", "Acceso de lectura")
-        case "pending": return localizedLabel("Review a request", "Revisa una solicitud")
-        case "paused": return localizedLabel("Paused", "En pausa")
-        default: return localizedLabel("No window shared", "Sin ventanas compartidas")
+        case "control": return label("Control active", "Control activo")
+        case "read": return label("Read-only access", "Acceso de lectura")
+        case "pending": return label("Review a request", "Revisa una solicitud")
+        case "paused": return label("Paused", "En pausa")
+        default: return label("No window shared", "Sin ventanas compartidas")
         }
     }
 }
@@ -204,18 +260,18 @@ struct TrayView: View {
                     .foregroundStyle(host.phase == "idle" ? Color.secondary : Color.orange)
             }
             Button { host.show() } label: {
-                Label(localizedLabel("Open Rienda", "Abrir Rienda"), systemImage: "macwindow").frame(maxWidth: .infinity)
+                Label(host.label("Open Rienda", "Abrir Rienda"), systemImage: "macwindow").frame(maxWidth: .infinity)
             }.controlSize(.large).buttonStyle(.borderedProminent).tint(Color(red: 0.89, green: 0.27, blue: 0.1))
             if host.phase != "paused" {
-                Button(role: .destructive) { host.lockSession() } label: {
-                    Label(localizedLabel("Stop and pause", "Detener y pausar"), systemImage: "stop.circle")
+                Button(role: .destructive) { host.pause() } label: {
+                    Label(host.label("Stop and pause", "Detener y pausar"), systemImage: "stop.circle")
                 }.buttonStyle(.plain)
             }
             Divider()
             HStack {
-                Button(localizedLabel("Reload panel", "Recargar panel")) { host.refresh() }.buttonStyle(.link)
+                Button(host.label("Reload panel", "Recargar panel")) { host.refresh() }.buttonStyle(.link)
                 Spacer()
-                Button(localizedLabel("Quit", "Salir")) { NSApp.terminate(nil) }.keyboardShortcut("q")
+                Button(host.label("Quit", "Salir")) { NSApp.terminate(nil) }.keyboardShortcut("q")
             }.font(.callout)
         }.padding(16).frame(width: 295)
     }

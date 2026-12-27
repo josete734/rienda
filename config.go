@@ -68,10 +68,10 @@ func loadConfig(path string) (configuration, error) {
 		return cfg, nil
 	}
 	if err != nil {
-		return cfg, err
+		return cfg, fmt.Errorf("%w: %v", errSettings, err)
 	}
 	if err = json.Unmarshal(b, &cfg); err != nil || !cfg.Preferences.valid() || len(cfg.Agents) > maxAgents {
-		return cfg, errors.New("invalid Rienda settings; original file left untouched")
+		return cfg, fmt.Errorf("%w: %s", errSettings, path)
 	}
 	return cfg, nil
 }
