@@ -1,0 +1,116 @@
+name: Verify public downloads
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag
+        required: true
+        type: string
+      manifest_sha256:
+        description: Locally computed SHA-256 of SHA256SUMS.txt
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel, windows-latest, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    env:
+      RIENDA_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    steps:
+      - name: Fetch test scripts and checksum the public release without credentials
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          MANIFEST: ${{ inputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          git init -q
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir dist
+          cd dist
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
+          python_exe=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python_exe=python; fi
+          download() {
+            curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' "$base/$1" -o "$1"
+            "$python_exe" - "$@" <<'PY'
+          import hashlib, pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          if len(sys.argv) > 2:
+              expected = sys.argv[2]
+          else:
+              rows = pathlib.Path("SHA256SUMS.txt").read_text().splitlines()
+              expected = {name: digest for digest, name in (row.split() for row in rows)}[path.name]
+          if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+              sys.exit("SHA-256 mismatch")
+          print("Verified", path)
+          PY
+          }
+          download SHA256SUMS.txt "$MANIFEST"
+          case "$RUNNER_OS" in
+            macOS) download Rienda-macOS-universal.dmg ;;
+            Windows) download Rienda-Windows-x64.zip ;;
+            Linux)
+              arch=$(dpkg --print-architecture)
+              download "Rienda-Linux-$arch.deb"
+              download "Rienda-Linux-$arch.tar.gz"
+              ;;
+          esac
+      - name: Launch signed app and exercise the embedded panel
+        if: runner.os == 'macOS'
+        run: |
+          uname -m
+          image=dist/Rienda-macOS-universal.dmg
+          xcrun stapler validate "$image"
+          spctl --assess --type open --context context:primary-signature -v "$image"
+          xcrun swiftc -swift-version 5 -parse-as-library tests/WebPanel.swift -o dist/WebPanel
+          bash tests/macos_smoke.sh
+      - name: Check portable Windows host and core
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath dist/Rienda-Windows-x64.zip -DestinationPath dist
+          python tests/release_smoke.py dist/Rienda/Runtime/rienda-core.exe
+          if ($LASTEXITCODE) { throw 'MCP smoke test failed' }
+          $app = Start-Process -FilePath "$PWD\dist\Rienda\Rienda.exe" -PassThru
+          try {
+            for ($n = 0; $n -lt 30; $n++) {
+              if ($app.HasExited) { throw 'Tray application closed unexpectedly' }
+              try {
+                $response = Invoke-WebRequest -Method Post -Uri 'http://127.0.0.1:47822/mcp' -NoProxy -SkipHttpErrorCheck -TimeoutSec 2
+                if ($response.StatusCode -eq 401) { break }
+              } catch {}
+              Start-Sleep -Milliseconds 400
+            }
+            if ($n -eq 30) { throw 'No MCP listener' }
+            $panel = Invoke-WebRequest -Uri 'http://127.0.0.1:47821/' -NoProxy
+            if ($panel.Content -notmatch '<title>Rienda</title>') { throw 'Panel unavailable' }
+            Write-Output 'Windows tray application serves the panel and requires MCP authentication.'
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
+          }
+      - name: Check matching Debian and tar executables on a private GTK desktop
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install --no-install-recommends -y at-spi2-core libgtk-3-0t64 xvfb xauth
+          arch=$(dpkg --print-architecture)
+          dpkg-deb -x "dist/Rienda-Linux-$arch.deb" dist/pkg
+          tar -xzf "dist/Rienda-Linux-$arch.tar.gz" -C dist
+          cmp dist/pkg/usr/bin/rienda dist/Rienda/rienda
+          dist/Rienda/rienda --version
+          dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/release_smoke.py dist/pkg/usr/bin/rienda

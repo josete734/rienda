@@ -14,6 +14,12 @@ trap cleanup EXIT
 hdiutil attach -readonly -nobrowse -quiet -mountpoint "$mountpoint" dist/Rienda-macOS-universal.dmg
 app="$mountpoint/Rienda.app"
 codesign --verify --strict --deep "$app"
+if [[ -x dist/WebPanel ]]; then
+  # In the release workflow, verify the mounted signed package itself first.
+  spctl --assess --type execute -v "$app"
+  python3 tests/release_smoke.py "$app/Contents/MacOS/rienda-core"
+  dist/WebPanel "$app/Contents/MacOS/rienda-core"
+fi
 "$app/Contents/MacOS/Rienda" &
 pid=$!
 for i in {1..30}; do

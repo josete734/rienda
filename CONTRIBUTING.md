@@ -69,3 +69,8 @@ dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/linux_smoke.py
 Exercise read-only and control grants, denied and expired requests, reference reuse, pause, revocation and exit. Confirm that no credential, title or text argument is recorded in Activity. Keep the desktop picker under human control. Do not add a fallback to raw input, arbitrary commands or an unauthenticated listener. Document any platform you could not test.
 
 Release maintainers create a draft targeting the exact tested commit on `main`. The manual **Attach desktop packages** workflow only uploads Windows and Linux packages to that draft. Add the independently signed and notarized Mac image, verify the downloaded archives and publish checksums before making the release public.
+## Verify public downloads
+
+After publishing, a maintainer can run **Verify public downloads** on the main branch. Supply the published tag and the SHA-256 of the local checksum manifest. The test fetches the public downloads without credentials, validates the manifest before using it, and exercises the downloaded packages on five disposable GitHub runners.
+
+The macOS jobs also assess the signed disk image and run the actual bundled panel in a test WebKit view without requesting Accessibility. Windows starts the tray app. Linux drives only an isolated GTK window through the released MCP endpoint. These jobs do not enable Tailscale or touch a personal desktop.
