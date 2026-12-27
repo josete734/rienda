@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -65,10 +66,15 @@ def exercise(link, fixture):
         assert "hidden-test-value" not in json.dumps(out), "Password field exposed"
         return out
 
+    # An agent takes over from the owner's own simulation.
+    panel("practice")
+    assert panel("status")["session"]["practice"]
     request_id = tool("request_access", task="Turn on the light", mode="control")["request_id"]
     scope = {"request_id": request_id}
     assert tool("access_status", **scope)["state"] == "waiting_for_owner"
-    ticket = panel("status")["session"]["ticket"]
+    session = panel("status")["session"]
+    assert not session["practice"] and session["agent"] == "Release fixture"
+    ticket = session["ticket"]
     assert request_id != ticket
     target = "rienda:practice"
     if fixture:
@@ -83,7 +89,9 @@ def exercise(link, fixture):
             time.sleep(0.3)
         assert target, "Missing private GTK fixture"
     panel("decide", ticket=ticket, window=target, mode="control")
-    assert tool("access_status", **scope)["state"] == "ready"
+    granted = tool("access_status", **scope)
+    assert granted["state"] == "ready"
+    assert fixture or granted["app"] == "Rienda practice"
     controls = tool("read_window", **scope)["controls"]
     button = next(c for c in controls if c.get("name") == "Light" and c.get("press"))
     tool("press", **scope, ref=button["ref"])
@@ -105,6 +113,15 @@ def exercise(link, fixture):
         print("Native GTK window received both operations through the downloaded Linux package.")
 
 
+def refuse_busy_port(core, env):
+    """The host needs a distinct exit code and the owner's language to explain a taken port."""
+    with socket.create_server(("127.0.0.1", 47822)):
+        host = subprocess.run([str(core), "--desktop"], env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=12)
+    assert host.returncode == 3, host.returncode
+    assert json.loads(host.stdout)["language"] == "auto"
+
+
 def run(directory):
     root = Path(directory)
     env = dict(os.environ, XDG_CONFIG_HOME=str(root), APPDATA=str(root), HOME=str(root))
@@ -118,6 +135,7 @@ def run(directory):
         launcher.write_text('#!/bin/sh\numask 077\nprintf "%s" "$1" > "$HOME/launch"\n')
         launcher.chmod(0o700)
         env["PATH"] = str(root) + os.pathsep + env["PATH"]
+    refuse_busy_port(core, env)
     args = [str(core)] if native else [str(core), "--desktop"]
     host = subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
