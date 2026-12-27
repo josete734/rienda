@@ -267,6 +267,8 @@ func (a *application) manage(ctx context.Context, action string, in input, phone
 	case "stop":
 		h.stop("stopped")
 		return nil, nil
+	case "try":
+		return h.tryPad(ctx)
 	}
 	if phone {
 		return nil, fault("forbidden")
@@ -328,8 +330,6 @@ func (a *application) manage(ctx context.Context, action string, in input, phone
 		h.mu.Unlock()
 		_, e := h.request(credential{ID: "practice", Name: "Rienda"}, "Practice", mode)
 		return nil, e
-	case "try":
-		return h.tryPad(ctx)
 	case "quit":
 		h.setPaused(true)
 		if a.quit != nil {

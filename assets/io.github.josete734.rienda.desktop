@@ -11,3 +11,4 @@ Terminal=false
 StartupNotify=false
 Categories=Utility;Accessibility;
 Keywords=MCP;Assistant;Agent;Privacy;
+Keywords[es]=MCP;Asistente;Agente;Privacidad;

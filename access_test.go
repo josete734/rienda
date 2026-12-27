@@ -356,3 +356,93 @@ func TestAgentCanUsePracticeWithoutDesktopPermission(t *testing.T) {
 		t.Fatal("did not end")
 	}
 }
+
+func TestAgentRequestReplacesPractice(t *testing.T) {
+	h, c, _, _ := testHub(t)
+	practice := credential{ID: "practice", Name: "Rienda"}
+	if _, e := h.request(practice, "Practice", "control"); e != nil {
+		t.Fatal(e)
+	}
+	if e := h.decide(h.session.Ticket, demoID, "control"); e != nil {
+		t.Fatal(e)
+	}
+	// A request that would be refused anyway must not end the simulation.
+	h.cfg.Preferences.ReadOnly = true
+	if _, e := h.request(c, "Change the notes", "control"); e != fault("read_only") || h.session == nil {
+		t.Fatal("refused request ended the practice", e)
+	}
+	h.cfg.Preferences.ReadOnly = false
+	if _, e := h.request(c, "Check the notes", "read"); e != nil {
+		t.Fatal("a simulation blocked a real agent", e)
+	}
+	if s := h.session; s.Owner != c.ID || s.Mode != "" || s.Selection.ID != "" {
+		t.Fatalf("grant carried over: %+v", s)
+	}
+	if _, e := h.request(practice, "Practice", "control"); e != fault("busy") {
+		t.Fatal("a simulation replaced a real request", e)
+	}
+}
+
+func TestLockSuspendsAccess(t *testing.T) {
+	h, c, _, _ := testHub(t)
+	id := grant(t, h, c, "control")
+	h.setLocked(true)
+	if _, e := h.operate(t.Context(), c.ID, id, "read", "", ""); e != fault("closed") {
+		t.Fatal("grant survived the lock", e)
+	}
+	if _, e := h.request(c, "Check the notes", "read"); e != fault("locked") {
+		t.Fatal(e)
+	}
+	// The phone is the only screen that can explain a locked computer.
+	if h.snapshot(true)["locked"] != true {
+		t.Fatal("the phone can't tell a lock from a pause")
+	}
+	h.setLocked(true)
+	h.setLocked(false)
+	if h.snapshot(false)["paused"].(bool) {
+		t.Fatal("unlocking left Rienda paused")
+	}
+	if _, e := h.operate(t.Context(), c.ID, id, "read", "", ""); e != fault("closed") {
+		t.Fatal("unlocking restored a grant", e)
+	}
+
+	// The owner's own pause outlives a lock.
+	h.setPaused(true)
+	h.setLocked(true)
+	if h.snapshot(true)["locked"] != false {
+		t.Fatal("unlocking would not lift the owner's pause")
+	}
+	h.setLocked(false)
+	if _, e := h.request(c, "Check the notes", "read"); e != fault("paused") {
+		t.Fatal("unlocking resumed access the owner had paused", e)
+	}
+	// Resuming by hand also recovers from a missed unlock event.
+	h.setLocked(true)
+	h.setPaused(false)
+	if h.snapshot(false)["paused"].(bool) {
+		t.Fatal("could not resume")
+	}
+}
+
+func TestUnansweredRequestIsNotAnExpiredGrant(t *testing.T) {
+	for _, tc := range []struct {
+		granted bool
+		want    string
+	}{{false, "unanswered"}, {true, "expired"}} {
+		h, c, _, _ := testHub(t)
+		h.cfg.Preferences.Minutes = 2
+		instant := time.Now()
+		h.now = func() time.Time { return instant }
+		_, ticket := offer(t, h, c, "read")
+		if tc.granted {
+			if e := h.decide(ticket, "1", "read"); e != nil {
+				t.Fatal(e)
+			}
+		}
+		instant = instant.Add(requestLifetime)
+		h.tick()
+		if h.session != nil || h.logbook[0].Kind != tc.want {
+			t.Fatalf("granted=%v logged %q", tc.granted, h.logbook[0].Kind)
+		}
+	}
+}

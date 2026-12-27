@@ -18,20 +18,31 @@ internal sealed class RiendaHost : ApplicationContext
     private readonly Process core = new Process();
     private readonly StreamWriter input;
     private readonly object gate = new object();
+    private readonly ToolStripItem open, pause, quit;
+    private static string language = "auto";
+    private string phase = "idle";
     private bool exiting;
 
+    // The tray follows the language chosen in the panel.
     private static string Local(string en, string es) {
-        return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "es" ? es : en;
+        string code = language == "auto" ? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName : language;
+        return code == "es" ? es : en;
+    }
+    private void Translate() {
+        open.Text = Local("Open Rienda", "Abrir Rienda");
+        pause.Text = Local("Stop and pause", "Detener y pausar");
+        quit.Text = Local("Quit", "Salir");
     }
 
     private RiendaHost()
     {
         dispatcher.CreateControl();
         var menu = new ContextMenuStrip();
-        menu.Items.Add(Local("Open Rienda", "Abrir Rienda"), null, (s, e) => Send("open"));
-        menu.Items.Add(Local("Stop and pause", "Detener y pausar"), null, (s, e) => Send("stop"));
+        open = menu.Items.Add("", null, (s, e) => Send("open"));
+        pause = menu.Items.Add("", null, (s, e) => Send("stop"));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Local("Quit", "Salir"), null, (s, e) => ExitThread());
+        quit = menu.Items.Add("", null, (s, e) => ExitThread());
+        Translate();
         tray = new NotifyIcon {
             Text = "Rienda",
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application,
@@ -57,11 +68,29 @@ internal sealed class RiendaHost : ApplicationContext
     }
 
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs args) {
-        if (args.Reason == SessionSwitchReason.SessionLock || args.Reason == SessionSwitchReason.RemoteDisconnect ||
-            args.Reason == SessionSwitchReason.ConsoleDisconnect) Send("stop");
+        switch (args.Reason) {
+            case SessionSwitchReason.SessionLock:
+            case SessionSwitchReason.RemoteDisconnect:
+            case SessionSwitchReason.ConsoleDisconnect: Send("lock"); break;
+            case SessionSwitchReason.SessionUnlock:
+            case SessionSwitchReason.RemoteConnect:
+            case SessionSwitchReason.ConsoleConnect: Unlock(); break;
+        }
     }
     private void OnPower(object sender, PowerModeChangedEventArgs args) {
-        if (args.Mode == PowerModes.Suspend) Send("stop");
+        if (args.Mode == PowerModes.Suspend) Send("lock");
+        else if (args.Mode == PowerModes.Resume) Unlock();
+    }
+    // Waking or reconnecting can still end at the sign-in screen, and the desktop takes a moment to settle.
+    private void Unlock() {
+        ThreadPool.QueueUserWorkItem(state => {
+            for (int attempt = 0; attempt < 5; attempt++) {
+                Thread.Sleep(1000);
+                if (AccessibilityBridge.Locked()) continue;
+                Send("unlock");
+                return;
+            }
+        });
     }
     private void Send(string value) { Write(new Map { { "op", value } }); }
     private void Write(Map value)
@@ -97,7 +126,7 @@ internal sealed class RiendaHost : ApplicationContext
         {
             try {
                 dispatcher.BeginInvoke(new Action(() => {
-                    if (!exiting && core.HasExited && core.ExitCode != 0) Failure();
+                    if (!exiting && core.WaitForExit(3000) && core.ExitCode != 0) Failure(core.ExitCode);
                     ExitThread();
                 }));
             } catch (InvalidOperationException) { }
@@ -116,12 +145,14 @@ internal sealed class RiendaHost : ApplicationContext
                 uri.Fragment.StartsWith("#open/", StringComparison.Ordinal))
             {
                 try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
-                catch (Exception) { Failure(); }
+                catch (Exception) { Alert(Local("Windows couldn't open your default browser.", "Windows no ha podido abrir tu navegador.")); }
             }
         }
         if (message.ContainsKey("status"))
         {
             string state = message["status"] as string;
+            if (message.ContainsKey("language")) language = message["language"] as string;
+            Translate();
             string label = Local("No window shared", "Sin ventanas compartidas");
             switch (state) {
                 case "control": label = Local("Control active", "Control activo"); break;
@@ -130,8 +161,9 @@ internal sealed class RiendaHost : ApplicationContext
                 case "pending": label = Local("Review a request", "Revisa una solicitud"); break;
             }
             tray.Text = "Rienda · " + label;
-            if (state == "pending" || state == "control" || state == "read")
+            if (state != phase && (state == "pending" || state == "control" || state == "read"))
                 tray.ShowBalloonTip(4500, "Rienda", label, ToolTipIcon.Info);
+            phase = state;
         }
     }
 
@@ -149,11 +181,20 @@ internal sealed class RiendaHost : ApplicationContext
         base.ExitThreadCore();
     }
 
-    private static void Failure()
+    // The core exits with 3 when its port is taken and 4 when it can't read the settings.
+    private static void Failure(int code)
     {
-        MessageBox.Show(Local("Open the complete Rienda folder and check port 47822.",
-                              "Abre la carpeta completa de Rienda y comprueba el puerto 47822."),
-                        "Rienda", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        if (code == 3) Alert(Local("Another app is using port 47822. Close it and open Rienda again.",
+                                   "Otra aplicación usa el puerto 47822. Ciérrala y vuelve a abrir Rienda."));
+        else if (code == 4) Alert(Local("Rienda can't read its settings. Move or delete this file and open Rienda again.",
+                                        "Rienda no puede leer sus ajustes. Mueve o borra este archivo y vuelve a abrir Rienda.")
+                                  + "\n\n%AppData%\\Rienda\\settings.json");
+        else Alert(Local("Rienda has stopped. Open it again. If this keeps happening, extract the complete ZIP again and keep the Runtime folder next to Rienda.exe.",
+                         "Rienda se ha detenido. Vuelve a abrirla. Si sigue ocurriendo, extrae de nuevo el ZIP completo y deja la carpeta Runtime junto a Rienda.exe."));
+    }
+    private static void Alert(string text)
+    {
+        MessageBox.Show(text, "Rienda", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 
     [STAThread]
@@ -162,6 +203,6 @@ internal sealed class RiendaHost : ApplicationContext
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         try { Application.Run(new RiendaHost()); }
-        catch (Exception) { Failure(); }
+        catch (Exception) { Failure(1); }
     }
 }

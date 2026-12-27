@@ -63,17 +63,17 @@ func (d *linuxBridge) call(ctx context.Context, q nativeCall) (nativeResponse, e
 
 func standalone(ctx context.Context) (driver, func(string), func(), error) {
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-		return nil, nil, nil, errors.New("Open Rienda in your graphical desktop session")
+		return nil, nil, nil, errors.New(say("Open Rienda in your graphical desktop session.", "Abre Rienda en tu sesión gráfica."))
 	}
 	opener, e := exec.LookPath("xdg-open")
 	if e != nil {
-		return nil, nil, nil, errors.New("Rienda needs xdg-open to show the dashboard")
+		return nil, nil, nil, errors.New(say("Rienda needs xdg-open to show its panel.", "Rienda necesita xdg-open para mostrar el panel."))
 	}
 	d := &linuxBridge{ctx: ctx}
 	open := func(link string) {
 		go func() {
 			if e := exec.CommandContext(ctx, opener, link).Run(); e != nil && ctx.Err() == nil {
-				fmt.Fprintln(os.Stderr, "Rienda could not open the default browser")
+				fmt.Fprintln(os.Stderr, say("Rienda couldn't open your default browser.", "Rienda no ha podido abrir tu navegador."))
 			}
 		}()
 	}

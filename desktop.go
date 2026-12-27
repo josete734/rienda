@@ -23,13 +23,14 @@ type control struct {
 	Edit  bool   `json:"edit,omitempty"`
 }
 type nativeCall struct {
-	ID     string `json:"id,omitempty"`
-	Op     string `json:"op"`
-	Window string `json:"window,omitempty"`
-	Ref    string `json:"ref,omitempty"`
-	Value  string `json:"value,omitempty"`
-	URL    string `json:"url,omitempty"`
-	Status string `json:"status,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Op       string `json:"op"`
+	Window   string `json:"window,omitempty"`
+	Ref      string `json:"ref,omitempty"`
+	Value    string `json:"value,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Status   string `json:"status,omitempty"`
+	Language string `json:"language,omitempty"`
 }
 type nativeResponse struct {
 	ID        string    `json:"id,omitempty"`
@@ -96,7 +97,7 @@ func validText(s string) bool {
 
 const demoID = "rienda:practice"
 
-var demoWindow = window{ID: demoID, App: "Rienda", Title: "Practice"}
+var demoWindow = window{ID: demoID, App: "Rienda practice", Title: "Practice"}
 
 type pad struct {
 	Text string `json:"text"`

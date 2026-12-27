@@ -13,5 +13,6 @@
  <key>LSMinimumSystemVersion</key><string>14.0</string>
  <key>LSUIElement</key><true/>
  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
- <key>NSAccessibilityUsageDescription</key><string>Rienda needs Accessibility to work with controls in the window you choose for each request.</string>
+ <key>CFBundleDevelopmentRegion</key><string>en</string>
+ <key>CFBundleLocalizations</key><array><string>en</string><string>es</string></array>
 </dict></plist>

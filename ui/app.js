@@ -70,7 +70,12 @@ let lastRequest = "",
   invitation,
   confirmation;
 let offset = 0, refreshID = 0, running = false, responseTimer, ended = false, lost = false;
-let prevFocus = null;
+let prevFocus = null, pending = null, keyboard = false;
+// WebKit draws the focus ring on scripted focus, even for people using a mouse.
+const focusOn = (el) => el?.focus({ preventScroll: true, focusVisible: keyboard });
+const focusAction = (action) => {
+  if (action) focusOn(root.querySelector('[data-action="' + CSS.escape(action) + '"]'));
+};
 const now = () => Date.now() + offset;
 const systemLanguage = () => navigator.language.toLowerCase().startsWith("es") ? 0 : 1;
 lang = systemLanguage();
@@ -93,6 +98,8 @@ const field = (label, body, note = "") =>
   `<label class="field"><span>${t(label)}</span>${body}${
     note ? `<small>${t(note)}</small>` : ""
   }</label>`;
+// The simulation must never look like a real agent sharing a real window.
+const liveLabel = (s) => s.practice ? "practiceLabel" : s.pad ? "closeTest" : "active";
 const status = (label, cls = "") => `<span class="badge ${cls}"><i></i>${t(label)}</span>`;
 const row = (art, label, note, action, cls = "") =>
   `<div class="row ${cls}"><div class="row-label"><span class="row-symbol">${
@@ -116,6 +123,11 @@ const clipLine = (value, name) =>
 function shell() {
   const p = pref(), s = state.session;
   if (phone) {
+    const idle = state.locked
+      ? ["locked", "lockTitle", "lockText"]
+      : state.paused
+      ? ["paused", "pauseTitle", "pauseText"]
+      : ["linked", "waitingPhone", "waitPhoneDesc"];
     return `<main class="companion"><header>${brand}<span>${icon("desktop", 16)}${
       esc(p.device)
     }</span></header>
@@ -123,11 +135,9 @@ function shell() {
       s
         ? sessionHero(s) + recent(s)
         : `<section class="phone-home">${cord}${
-          status(state.paused ? "paused" : "linked", state.paused ? "muted" : "")
+          status(idle[0], state.paused ? "muted" : "")
         }
-       <h1>${t(state.paused ? "pauseTitle" : "waitingPhone")}</h1><p>${
-          t(state.paused ? "pauseText" : "waitPhoneDesc", p.device)
-        }</p></section>`
+       <h1>${t(idle[1])}</h1><p>${t(idle[2], p.device)}</p></section>`
     }
     </main>`;
   }
@@ -144,8 +154,8 @@ function shell() {
   }</div><div><strong>${esc(p.device)}</strong><small>${esc(state.platform)}</small></div></div>`;
   const banner = s && view !== "home"
     ? `<div class="banner">${icon(!s.mode ? "bell" : "shield", 18)}<strong>${
-      t(!s.mode ? "pending" : "active")
-    } · ${esc(s.agent)}</strong>${
+      t(!s.mode ? "pending" : liveLabel(s))
+    }${s.practice && s.mode ? "" : " · " + esc(s.agent)}</strong>${
       s.mode ? btn("stop", "stop", "stop", "danger small") : btn("review", "review", "", "dark small")
     }</div>`
     : "";
@@ -214,10 +224,10 @@ function sessionHero(s) {
   const actions = !s.mode
     ? btn("review", "review", "eye", "dark") + btn("decline", "decline", "", "outline")
     : btn("stop", s.practice ? "endPractice" : "stop", "stop", "danger") +
-      (s.practice && s.mode === "control" && !phone ? btn("try", "switchLight", "bulb", "quiet") : "");
+      (s.practice && s.mode === "control" ? btn("try", "switchLight", "bulb", "quiet") : "");
   const art = s.pad ? `<div class="lamp ${s.pad.on ? "lit" : ""}">${icon("bulb", 57)}</div>` : cord;
   return `<section class="hero session"><div class="hero-content">${
-    status(!s.mode ? "pending" : "active", !s.mode ? "waiting" : "live")
+    status(!s.mode ? "pending" : liveLabel(s), !s.mode ? "waiting" : "live")
   }
     <h2${
     phone ? ' role="heading" aria-level="1"' : ""
@@ -349,12 +359,15 @@ function activity() {
             requested: "bell",
             agent_added: "agents",
             denied: "x",
+            unanswered: "time",
+            paused: "pause",
+            locked: "lock",
             phone_paired: "phone",
           })[e.kind] || "activity";
           return row(
             id,
             label,
-            esc([e.agent, e.app].filter(Boolean).join(" · ")),
+            esc([e.agent, e.app === "Rienda practice" ? text("closeTest") : e.app].filter(Boolean).join(" · ")),
             `<time>${time(e.at)}</time>`,
           );
         }).join("")
@@ -402,12 +415,13 @@ function modal(kind, html, focusSelector) {
   const opening = !sheet.open;
   if (opening) prevFocus = document.activeElement;
   dialogKind = kind;
-  sheet.innerHTML = html;
+  // Opened while empty, or the browser would focus a button and draw its ring first.
   if (opening) sheet.showModal();
+  sheet.innerHTML = html;
   sheet.scrollTop = 0;
   const target = focusSelector && sheet.querySelector(focusSelector);
   if (target) target.focus();
-  else sheet.querySelector(".sheet-title button")?.focus({ preventScroll: true });
+  else focusOn(sheet.querySelector(".sheet-title button, .sheet-actions button"));
   updateTimers();
 }
 function dismiss(force = false) {
@@ -438,7 +452,8 @@ function dismiss(force = false) {
   selectedMode = "";
   sheet.close();
   sheet.replaceChildren();
-  if (prevFocus?.isConnected) prevFocus.focus({ preventScroll: true });
+  if (prevFocus?.isConnected) focusOn(prevFocus);
+  else focusAction(prevFocus?.dataset?.action);
   prevFocus = null;
 }
 function confirmAction(title, note, cta, run) {
@@ -606,6 +621,23 @@ function selectControls() {
     t(selectedMode === "control" ? "controlDesc" : "readDesc")
   }</p></div>`;
 }
+function requestCard(s) {
+  const task = s.practice ? t(s.requested === "read" ? "practiceRead" : "practiceTask") : esc(s.task);
+  return `<div class="request"><div class="request-by"><div class="small-icon">${
+    icon("agents", 20)
+  }</div><div>
+   <strong>${s.practice ? t("practiceLabel") : esc(s.agent)}</strong><small>${
+    t(s.requested)
+  } · ${pref().minutes} min</small></div>
+   <time data-countdown></time></div><p>${task}</p></div>`;
+}
+// Stays open until dismissed, so nobody misses that an agent was left waiting.
+function showMissed(s) {
+  modal(
+    "missed",
+    frame(t("missed"), requestCard(s) + `<p>${t("missedBody")}</p>`, btn("close", "close", "", "dark")),
+  );
+}
 function showReview(restart = true, problem = "") {
   const s = state.session;
   if (!s || s.mode) return;
@@ -615,15 +647,7 @@ function showReview(restart = true, problem = "") {
     dialogTicket = s.ticket;
     selectedMode = pref().readOnly ? "read" : s.requested;
   }
-  const task = s.practice ? t(s.requested === "read" ? "practiceRead" : "practiceTask") : esc(s.task);
-  const overview = `<div class="request"><div class="request-by"><div class="small-icon">${
-    icon("agents", 20)
-  }</div><div>
-   <strong>${s.practice ? t("practiceLabel") : esc(s.agent)}</strong><small>${
-    t(s.requested)
-  } · ${pref().minutes} min</small></div>
-   <time data-countdown></time></div><p>${task}</p></div>`;
-  let content = overview;
+  let content = requestCard(s);
   if (s.practice) content += `<p class="notice">${icon("shield")}${t("practiceSafe")}</p>`;
   else if (problem) {
     content += `<div class="notice error">${icon("help", 18)}<p>${errorText(problem)}</p></div>`;
@@ -721,7 +745,11 @@ function render(force = false) {
   document.documentElement.lang = lang ? "en" : "es";
   document.documentElement.dataset.theme = p.theme;
   const s = state.session;
-  document.title = s ? text(s.mode ? "active" : "pending") + " · Rienda" : "Rienda";
+  document.title = !s
+    ? "Rienda"
+    : s.practice
+    ? text("practiceLabel")
+    : text(s.mode ? liveLabel(s) : "pending") + " · Rienda";
   const mark = JSON.stringify({
     ...state,
     now: null,
@@ -734,15 +762,22 @@ function render(force = false) {
       : null;
     lastMark = mark;
     root.innerHTML = shell();
-    if (focused) {
-      root.querySelector('[data-action="' + CSS.escape(focused) + '"]')?.focus({ preventScroll: true });
-    }
+    focusAction(focused);
   }
-  if (dialogKind === "review" && (!s || s.mode || s.ticket !== dialogTicket)) dismiss(true);
+  // Whatever is still pending once its time is up went unanswered. Report it even if another dialog hid it.
+  if (s && !s.mode) pending = s;
+  else if (s || (pending && state.now < pending.expires)) pending = null;
+  if (!s && pending && !pending.practice && (!sheet.open || dialogKind === "review")) {
+    showMissed(pending);
+    pending = null;
+  } else if (dialogKind === "review" && (!s || s.mode || s.ticket !== dialogTicket)) {
+    dismiss(true);
+    if (!s) toast(text("requestGone"));
+  }
   if (dialogKind === "pair" && (state.paired || !state.remote || now() >= invitation.expires)) {
     dismiss(true);
   }
-  if (!sheet.open && s && !s.mode && lastRequest !== s.ticket) {
+  if ((!sheet.open || dialogKind === "missed") && s && !s.mode && lastRequest !== s.ticket) {
     lastRequest = s.ticket;
     showReview();
   }
@@ -844,7 +879,7 @@ async function approve(practice) {
   await api("decide", { ticket, window: selected, mode: selectedMode });
   dismiss(true);
   view = "home";
-  if (practice && !phone) await api("try");
+  if (practice) await api("try");
 }
 function navigate(id) {
   view = id;
@@ -862,7 +897,7 @@ async function act(button) {
   if (action.startsWith("mode-")) {
     selectedMode = action.slice(5);
     showReview(false);
-    sheet.querySelector('[data-action="' + action + '"]')?.focus({ preventScroll: true });
+    focusOn(sheet.querySelector('[data-action="' + action + '"]'));
     return;
   }
   switch (action) {
@@ -982,7 +1017,7 @@ async function act(button) {
       selected = offered[+button.dataset.index].id;
       showReview(false);
       sheet.querySelector(".window-list").scrollTop = old;
-      sheet.querySelector('[aria-checked="true"]')?.focus({ preventScroll: true });
+      focusOn(sheet.querySelector('[aria-checked="true"]'));
       break;
     }
     case "allow":
@@ -1096,6 +1131,8 @@ document.addEventListener("change", (event) => {
     }
   }
 });
+document.addEventListener("pointerdown", () => keyboard = false, true);
+document.addEventListener("keydown", () => keyboard = true, true);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !sheet.open && state?.session?.mode) {
     event.preventDefault();

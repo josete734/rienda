@@ -37,7 +37,7 @@ internal sealed class AccessibilityBridge
     private readonly Stopwatch clock = new Stopwatch();
     private int visited;
     private bool limited;
-    private static bool Locked()
+    internal static bool Locked()
     {
         IntPtr desktop = OpenInputDesktop(0, false, 1);
         if (desktop == IntPtr.Zero) return true;
