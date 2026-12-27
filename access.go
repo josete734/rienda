@@ -137,11 +137,14 @@ func (h *hub) setPaused(v bool) {
 func matches(raw, hash string) bool {
 	return raw != "" && hash != "" && subtle.ConstantTimeCompare([]byte(digest(raw)), []byte(hash)) == 1
 }
-func (h *hub) authenticate(raw string) (credential, bool) {
+func (h *hub) authenticate(raw string, remote bool) (credential, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if remote && h.remote == "" {
+		return credential{}, false
+	}
 	for _, a := range h.cfg.Agents {
-		if matches(raw, a.Digest) {
+		if a.Remote == remote && matches(raw, a.Digest) {
 			h.lastSeen[a.ID] = h.now()
 			return a, true
 		}
@@ -160,6 +163,9 @@ func (h *hub) request(c credential, task, mode string) (object, error) {
 		return nil, fault("invalid_request")
 	}
 	if c.ID != "practice" {
+		if c.Remote && h.remote == "" {
+			return nil, fault("offline")
+		}
 		found := false
 		for _, a := range h.cfg.Agents {
 			if a.ID == c.ID {
@@ -429,7 +435,7 @@ func (h *hub) snapshot(phone bool) object {
 	}
 	agents := []object{}
 	for _, a := range h.cfg.Agents {
-		agents = append(agents, object{"id": a.ID, "name": a.Name, "added": a.Added, "seen": millis(h.lastSeen[a.ID])})
+		agents = append(agents, object{"id": a.ID, "name": a.Name, "added": a.Added, "seen": millis(h.lastSeen[a.ID]), "remote": a.Remote})
 	}
 	o["agents"] = agents
 	o["events"] = h.logbook

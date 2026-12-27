@@ -109,7 +109,7 @@ type rpcRequest struct {
 	} `json:"params"`
 }
 
-func (h *hub) mcp(w http.ResponseWriter, r *http.Request) {
+func (h *hub) mcp(w http.ResponseWriter, r *http.Request, remote bool) {
 	if r.Method != "POST" {
 		w.Header().Set("Allow", "POST")
 		w.WriteHeader(405)
@@ -122,7 +122,7 @@ func (h *hub) mcp(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(413)
 		return
 	}
-	cred, ok := h.authenticate(bearer(r))
+	cred, ok := h.authenticate(bearer(r), remote)
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="Rienda"`)
 		w.WriteHeader(401)

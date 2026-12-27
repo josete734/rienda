@@ -124,7 +124,7 @@ func (a *application) handler(kind surface, origin string) http.Handler {
 		}
 		path := r.URL.Path
 		if kind != ownerUI && path == "/mcp" {
-			a.h.mcp(w, r)
+			a.h.mcp(w, r, kind == companion)
 			return
 		}
 		if kind == agentAPI {
@@ -239,6 +239,7 @@ type input struct {
 	Mode        string      `json:"mode"`
 	Preferences preferences `json:"preferences"`
 	Enabled     bool        `json:"enabled"`
+	Remote      bool        `json:"remote"`
 }
 
 func (a *application) manage(ctx context.Context, action string, in input, phone bool) (object, error) {
@@ -265,7 +266,7 @@ func (a *application) manage(ctx context.Context, action string, in input, phone
 	}
 	switch action {
 	case "add":
-		c, t, e := h.addAgent(strings.TrimSpace(in.Name))
+		c, t, e := h.addAgent(strings.TrimSpace(in.Name), in.Remote)
 		return object{"id": c.ID, "token": t}, e
 	case "revoke":
 		return nil, h.revoke(in.ID)

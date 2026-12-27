@@ -248,9 +248,9 @@ const words = {
     "To connect from another computer, first enable remote access.",
   ],
   remoteAgent: ["Servidor MCP privado", "Private MCP server"],
-  reuseKey: [
-    "Usa esta URL con la clave de tu agente. El panel de administración solo está en este ordenador.",
-    "Use this URL with your agent’s key. The admin panel stays on this computer.",
+  remoteKey: [
+    "En Agentes, crea una conexión «Desde otro equipo». Las claves locales solo funcionan en este ordenador.",
+    "In Agents, create a connection for “From another computer”. Local keys only work on this computer.",
   ],
   waitingPhone: ["Esperando solicitudes", "Waiting for requests"],
   waitPhoneDesc: [

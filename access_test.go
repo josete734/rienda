@@ -49,7 +49,7 @@ func testHub(t *testing.T) (*hub, credential, string, *fakeDriver) {
 	cfg.Preferences.Device = "Test device"
 	d := &fakeDriver{}
 	h := newHub(cfg, "", d)
-	c, raw, err := h.addAgent("Test client")
+	c, raw, err := h.addAgent("Test client", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestExpiration(t *testing.T) {
 				if e := h.revoke(c.ID); e != nil {
 					t.Fatal(e)
 				}
-				if _, ok := h.authenticate(raw); ok {
+				if _, ok := h.authenticate(raw, false); ok {
 					t.Fatal("still authenticated")
 				}
 				if _, e := h.request(c, "New", "read"); e != fault("revoked") {
@@ -264,12 +264,12 @@ func TestNoPlaintextOrPersistedGrant(t *testing.T) {
 	cfg, _ := loadConfig("")
 	path := filepath.Join(t.TempDir(), "Rienda", "settings.json")
 	h := newHub(cfg, path, &fakeDriver{})
-	c, key, e := h.addAgent("Assistant")
+	c, key, e := h.addAgent("Assistant", false)
 	if e != nil {
 		t.Fatal(e)
 	}
 	grant(t, h, c, "control")
-	if _, _, e = h.addAgent("assistant"); e != fault("name_taken") {
+	if _, _, e = h.addAgent("assistant", false); e != fault("name_taken") {
 		t.Fatal(e)
 	}
 	b, e := os.ReadFile(path)
@@ -281,7 +281,7 @@ func TestNoPlaintextOrPersistedGrant(t *testing.T) {
 		t.Fatal(e)
 	}
 	again := newHub(saved, path, nil)
-	if _, ok := again.authenticate(key); !ok || again.session != nil {
+	if _, ok := again.authenticate(key, false); !ok || again.session != nil {
 		t.Fatal("agent or session restoration")
 	}
 	if e = again.revoke(c.ID); e != nil {

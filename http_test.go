@@ -378,3 +378,84 @@ func TestBadBootstrapCannotConsumeTicket(t *testing.T) {
 	}
 	post(t, admin, a.adminURL, "/api/bootstrap", code, "{ }", nil, 200)
 }
+func TestSeparateAgentKeysForPrivateNetwork(t *testing.T) {
+	h, local, localKey, _ := testHub(t)
+	app := application{h: h, adminURL: "http://127.0.0.1:8081", mcpURL: "http://127.0.0.1:8082"}
+	owner := app.handler(ownerUI, app.adminURL)
+	localMCP := app.handler(agentAPI, app.mcpURL)
+	ticket := strings.Split(app.launch(), "#open/")[1]
+	token := post(t, owner, app.adminURL, "/api/bootstrap", ticket, "{}", nil, 200)["token"].(string)
+	add := func(status int) object {
+		return post(t, owner, app.adminURL, "/api/add", token, "{\"name\":\"Laptop\",\"remote\":true}", nil, status)
+	}
+	if add(400)["error"] != "offline" {
+		t.Fatal("remote keys require a verified private route")
+	}
+	h.remote = "https://computer.test.ts.net:8443"
+	remoteMCP := app.handler(companion, h.remote)
+	remote := add(200)
+	key := remote["token"].(string)
+	ping := "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":1}"
+	post(t, remoteMCP, h.remote, "/mcp", localKey, ping, nil, 401)
+	post(t, localMCP, app.mcpURL, "/mcp", key, ping, nil, 401)
+	if len(h.lastSeen) != 0 {
+		t.Fatal("wrong listener counted as authenticated contact")
+	}
+	post(t, localMCP, app.mcpURL, "/mcp", localKey, ping, nil, 200)
+	post(t, remoteMCP, h.remote, "/mcp", key, ping, nil, 200)
+	if h.lastSeen[local.ID].IsZero() || h.lastSeen[remote["id"].(string)].IsZero() {
+		t.Fatal("missing contact")
+	}
+	encoded, err := json.Marshal(h.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored configuration
+	if err = json.Unmarshal(encoded, &restored); err != nil {
+		t.Fatal(err)
+	}
+	again := newHub(restored, "", nil)
+	if _, ok := again.authenticate(key, true); ok {
+		t.Fatal("remote access persisted across restart")
+	}
+	again.remote = h.remote
+	if _, ok := again.authenticate(key, true); !ok {
+		t.Fatal("remote agent lost its scope")
+	}
+	if _, ok := again.authenticate(localKey, true); ok {
+		t.Fatal("legacy local key was promoted")
+	}
+	if _, ok := again.authenticate(key, false); ok {
+		t.Fatal("private-network key worked locally")
+	}
+	if e := h.revoke(remote["id"].(string)); e != nil {
+		t.Fatal(e)
+	}
+	post(t, remoteMCP, h.remote, "/mcp", key, ping, nil, 401)
+	post(t, localMCP, app.mcpURL, "/mcp", localKey, ping, nil, 200)
+}
+
+func TestChangedOfferClosesOpenDialogs(t *testing.T) {
+	for _, change := range []string{"duration", "permission"} {
+		t.Run(change, func(t *testing.T) {
+			h, c, _, _ := testHub(t)
+			id, ticket := offer(t, h, c, "control")
+			next := h.cfg.Preferences
+			if change == "permission" {
+				next.ReadOnly = true
+			} else {
+				next.Minutes = 15
+			}
+			if err := h.configure(next); err != nil {
+				t.Fatal(err)
+			}
+			if e := h.decide(ticket, "1", "control"); e != fault("expired") {
+				t.Fatal("stale approval allowed", e)
+			}
+			s, _ := h.status(c.ID, id, false)
+			if s["state"] != "closed" {
+				t.Fatal("request did not close")
+			}
+		})
+	}
+}

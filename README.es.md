@@ -44,7 +44,7 @@ Para probar con una aplicación real, abre una nota sin datos sensibles y pide a
 
 ## Quién puede hacer qué
 
-Cada agente tiene una clave revocable. El servidor MCP escucha en `http://127.0.0.1:47822/mcp`. Con la clave, un agente puede solicitar acceso. Tú decides si lo concedes y eliges la ventana. Solo puede haber una solicitud o sesión a la vez.
+Cada agente tiene una clave revocable que solo funciona en el equipo local o en la red privada, según lo que elijas al crearla. El servidor MCP escucha en `http://127.0.0.1:47822/mcp`. Con la clave, un agente puede solicitar acceso. Tú decides si lo concedes y eliges la ventana. Solo puede haber una solicitud o sesión a la vez.
 
 - **Solo lectura** impide pulsar botones o editar texto. Puedes reducir una petición de control a lectura.
 - **Duración máxima** permite elegir 2, 5, 10 o 15 minutos. El acceso termina antes si transcurren dos minutos sin operaciones correctas en la ventana.
@@ -60,4 +60,4 @@ Rienda trabaja con los controles que cada aplicación expone a las tecnologías 
 
 **Un botón puede producir efectos fuera de la ventana elegida.** Evita compartir terminales, contraseñas, chats privados, compras o ajustes de administrador. Tu cliente de IA puede enviar el contenido compartido a su proveedor. Revisa sus condiciones y la [guía de seguridad](SECURITY.md).
 
-[Guía de clientes y red privada](docs/clients.md) · [Compilar y colaborar](CONTRIBUTING.md) · [Licencia MIT](LICENSE)
+[Guía de clientes y red privada](docs/clients.md) · [Compilar y colaborar](CONTRIBUTING.md) · [Licencia MIT](LICENSE) · [Otros proyectos y decisiones de diseño](docs/related-projects.md)

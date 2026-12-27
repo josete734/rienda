@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	version   = "0.1.0"
+	version   = "0.1.1"
 	localPort = "47821"
 	agentPort = "47822"
 	maxAgents = 16
@@ -27,6 +27,7 @@ type credential struct {
 	Name   string `json:"name"`
 	Digest string `json:"digest"`
 	Added  int64  `json:"added"`
+	Remote bool   `json:"remote,omitempty"`
 }
 
 type preferences struct {
@@ -143,10 +144,13 @@ func (p preferences) valid() bool {
 	return true
 }
 
-func (h *hub) addAgent(name string) (credential, string, error) {
+func (h *hub) addAgent(name string, remote bool) (credential, string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var empty credential
+	if remote && h.remote == "" {
+		return empty, "", fault("offline")
+	}
 	if !labelOK(name, 36) || len(h.cfg.Agents) >= maxAgents {
 		return empty, "", fault("invalid_agent")
 	}
@@ -156,7 +160,7 @@ func (h *hub) addAgent(name string) (credential, string, error) {
 		}
 	}
 	raw := "rn_" + secret()
-	c := credential{ID: secret()[:16], Name: name, Digest: digest(raw), Added: h.now().UnixMilli()}
+	c := credential{ID: secret()[:16], Name: name, Digest: digest(raw), Added: h.now().UnixMilli(), Remote: remote}
 	next := h.cfg
 	next.Agents = append(append([]credential{}, next.Agents...), c)
 	if err := persist(h.path, next); err != nil {
@@ -200,8 +204,14 @@ func (h *hub) configure(p preferences) error {
 	if err := persist(h.path, next); err != nil {
 		return fault("save_failed")
 	}
-	if h.session != nil && (p.ReadOnly && h.session.Mode == "control" || p.Minutes < h.cfg.Preferences.Minutes) {
-		h.end("settings_changed")
+	if s := h.session; s != nil {
+		// Invalidate outstanding dialogs instead of accepting an approval
+		// showing a different duration or permission on another device.
+		changedOffer := s.Mode == "" && (p.Minutes != h.cfg.Preferences.Minutes ||
+			p.ReadOnly && s.Requested == "control")
+		if changedOffer || p.ReadOnly && s.Mode == "control" || p.Minutes < h.cfg.Preferences.Minutes {
+			h.end("settings_changed")
+		}
 	}
 	h.cfg = next
 	return nil

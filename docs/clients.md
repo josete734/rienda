@@ -51,11 +51,11 @@ The panel indicates when Rienda has received a valid credential. It records the 
 
 1. Connect the host and the intended devices to a private Tailscale network. Verify your ACLs, MagicDNS and [HTTPS configuration](https://tailscale.com/kb/1153/enabling-https). Review the [Serve requirements](https://tailscale.com/kb/1312/serve).
 2. In **Remote access**, select **Enable with Tailscale**. Rienda checks HTTPS on port 8443. If this port is already in use, it leaves the existing service alone. It never needs a public tunnel.
-3. For an agent on another device, use the displayed `https://…ts.net:8443/mcp` URL in place of the local URL. Create a dedicated key for that agent. Local and remote MCP share the same agent registry.
+3. For an agent on another device, use the displayed `https://…ts.net:8443/mcp` URL in place of the local URL. In **Agents**, add an agent and choose **From another computer**. A key works only on the chosen endpoint. Keys from 0.1.0 stay local after an upgrade. To migrate a remote agent, create a private-network key and revoke its old one.
 4. For a trusted phone, select **Pair phone**. Scan the QR within two minutes. Keep the phone's browser open to see pending requests. The page can list eligible windows, approve, deny and stop. There are no background push notifications. The session expires after eight hours at most.
 5. Turn off remote access when finished. It also stops any pending or active grant and disconnects the phone. Remote access stays off after restarting Rienda.
 
-Para usar otro dispositivo, conecta ambos a tu red privada de Tailscale. En **Acceso remoto → Activar con Tailscale** copia la dirección HTTPS en el cliente remoto. Si quieres aprobar desde el móvil, pulsa **Vincular móvil** y escanea el QR desde tu propia cámara. No compartas el enlace. Abre esa página para revisar solicitudes. Desactiva el acceso remoto al terminar.
+Para usar otro dispositivo, conecta ambos a tu red privada de Tailscale. En **Acceso remoto → Activar con Tailscale** crea una conexión en **Agentes → Añadir agente → Desde otro equipo**. Copia la dirección HTTPS y la clave en el cliente remoto. Una clave local solo funciona en el propio ordenador. Si quieres aprobar desde el móvil, pulsa **Vincular móvil** y escanea el QR desde tu propia cámara. No compartas el enlace. Abre esa página para revisar solicitudes. Desactiva el acceso remoto al terminar.
 
 ## Tool sequence
 

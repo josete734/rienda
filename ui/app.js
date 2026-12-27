@@ -261,7 +261,7 @@ function agents() {
     row(
       "agents",
       esc(a.name),
-      t(a.seen ? "seen" : "notSeen"),
+      t(a.remote ? "privateNet" : "localOnly") + " · " + t(a.seen ? "seen" : "notSeen"),
       btn("revoke", "revoke", "", "outline small", `data-id="${attr(a.id)}"`),
     )
   ).join("");
@@ -323,7 +323,7 @@ function network() {
           : ""),
     )
   }
-   <p class="footnote">${icon("lock", 15)}<span>${t(isOn ? "reuseKey" : "remoteHelp")}</span></p>`;
+   <p class="footnote">${icon("lock", 15)}<span>${t(isOn ? "remoteKey" : "remoteHelp")}</span></p>`;
 }
 function activity() {
   const events = state.events || [];
@@ -780,7 +780,8 @@ async function updatePrefs(patch, approved = false) {
   const next = { ...pref(), ...patch };
   if (
     !approved && state.session &&
-    ((next.readOnly && state.session.mode === "control") || next.minutes < pref().minutes)
+    ((next.readOnly && (state.session.mode || state.session.requested) === "control") ||
+      next.minutes < pref().minutes || (!state.session.mode && next.minutes !== pref().minutes))
   ) {
     confirmAction(t("protections"), t("changeStops"), "ok", () => updatePrefs(patch, true));
     return;
@@ -1042,7 +1043,7 @@ async function submit(form) {
     const name = form.querySelector("#agentName").value.trim();
     const remote = form.querySelector("#target")?.value === "remote";
     if (remote && !state.remote) throw new Error();
-    const result = await api("add", { name });
+    const result = await api("add", { name, remote });
     setup = { ...result, client, url: remote ? state.remote + "/mcp" : state.mcp, copied: false };
     showConnection();
   } else if (form.id === "rename") {

@@ -45,7 +45,7 @@ For a real task, try reading a non-sensitive note. Use **Choose window**, pick t
 
 ## How it works
 
-The MCP endpoint is `http://127.0.0.1:47822/mcp`. Each agent has its own revocable key. That key permits asking for access. Only you can select a target. Rienda supports one request at a time and allows a control request to be reduced to read-only.
+The MCP endpoint is `http://127.0.0.1:47822/mcp`. Each agent has its own revocable key, restricted to either the local or private-network endpoint. That key permits asking for access. Only you can select a target. Rienda supports one request at a time and allows a control request to be reduced to read-only.
 
 - **Limit access** to 2, 5, 10 or 15 minutes. Two minutes without a successful window operation ends the session earlier.
 - **Stop** ends the current grant. **Pause** also blocks new requests. A completed or already dispatched action cannot be undone by Rienda.
@@ -69,4 +69,4 @@ Rienda reads the accessibility tree. There is no screen recording, global mouse 
 
 The panel is available in English and Spanish. The MCP client or model you choose may send shared information to its own provider. Check its policies and use a separate desktop profile for experiments.
 
-[Client setup and protocol](docs/clients.md) · [Contributing and tests](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Client setup and protocol](docs/clients.md) · [Contributing and tests](CONTRIBUTING.md) · [MIT license](LICENSE) · [Related projects and design choices](docs/related-projects.md)
