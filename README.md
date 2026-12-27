@@ -33,7 +33,7 @@ On Windows and Linux the panel opens in your default browser. Closing the tab le
 
 ## First minute
 
-1. Open Rienda and click **Try it**. Approve the simulated task and watch the light turn on. End the test.
+1. Open Rienda and click **Try it**. Approve the simulated task and watch the light turn on. No agent takes part in this step. Select **End practice**.
 2. Select **Connect agent**, choose your client and create a connection. Add the provided URL and credential to the client's MCP settings. The key is available only in this dialog.
 3. Start a new agent session and give it this task.
 
@@ -45,19 +45,17 @@ For a real task, try reading a non-sensitive note. Use **Choose window**, pick t
 
 ## How it works
 
-The MCP endpoint is `http://127.0.0.1:47822/mcp`. Each agent has its own revocable key, restricted to either the local or private-network endpoint. That key permits asking for access. Only you can select a target. Rienda supports one request at a time and allows a control request to be reduced to read-only.
+![Request from T3 Code to read a shopping list. The Notes window is selected with read-only access](docs/review.png)
 
+The MCP endpoint is `http://127.0.0.1:47822/mcp`. Each agent has its own revocable key, restricted to either the local or private-network endpoint. That key permits asking for access. Only you can select a target. Rienda supports one request at a time.
+
+- **Read only** prevents pressing buttons or editing text. You can reduce a control request to read-only.
 - **Limit access** to 2, 5, 10 or 15 minutes. Two minutes without a successful window operation ends the session earlier.
 - **Stop** ends the current grant. **Pause** also blocks new requests. A completed or already dispatched action cannot be undone by Rienda.
+- **Locking the computer** on macOS or Windows ends access and refuses new requests. Unlocking accepts them again, unless you had paused Rienda yourself.
+- **Unanswered requests** expire after two minutes. The panel shows who was asking, and Activity keeps a record, so you can have the agent try again. On macOS, a waiting request keeps the panel above other windows.
 - **Remote access** is optional and off at launch. An existing Tailscale network can carry MCP over HTTPS and let a paired phone review requests. The admin panel stays local.
 - **Activity** shows recent operations without the contents of fields or window titles. It lives in memory.
-
-<details>
-<summary>Settings in dark mode</summary>
-
-![Rienda settings with appearance, language, computer name and macOS Accessibility controls](docs/settings.png)
-
-</details>
 
 ## Compatibility and limits
 
@@ -67,6 +65,6 @@ Rienda reads the accessibility tree. There is no screen recording, global mouse 
 - **Windows** uses UI Automation and .NET Framework 4.8 as a regular user. Elevated and protected windows may be unavailable.
 - **Linux** uses AT-SPI 2 with the system Python 3.9+, `libatspi.so.0` and `xdg-open`. Support depends on the desktop, accessibility bus and app toolkit. No X11 input injection is used.
 
-The panel is available in English and Spanish. The MCP client or model you choose may send shared information to its own provider. Check its policies and use a separate desktop profile for experiments.
+The app and its documentation are available in English and [Spanish](README.es.md). The MCP client or model you choose may send shared information to its own provider. Check its policies and use a separate desktop profile for experiments.
 
 [Client setup and protocol](docs/clients.md) · [Contributing and tests](CONTRIBUTING.md) · [MIT license](LICENSE) · [Related projects and design choices](docs/related-projects.md)

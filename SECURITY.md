@@ -1,5 +1,7 @@
 # Rienda security model
 
+[Español](SECURITY.es.md)
+
 Rienda is an early desktop beta for a trusted, single-user workstation. Keep your OS, agent and browser up to date. Use a disposable user account and non-sensitive documents when evaluating an agent. The permission boundary is implemented by Rienda, with the privileges of your signed-in account.
 
 ## Report privately
@@ -13,6 +15,8 @@ Use [GitHub private vulnerability reporting](https://github.com/josete734/rienda
 - A grant identifies a single window and permission level. New grants require another decision. A request expires after two minutes. Access lasts up to 2, 5, 10 or 15 minutes. A successful read or action resets a two-minute inactivity timer within that limit. Polling does not renew access.
 - Read-only results omit actionable references. In control mode the agent receives temporary references to supported buttons and editable controls. A new snapshot or dispatched change invalidates previous references. Adapters keep native handles on the desktop and recheck the selected target.
 - **Stop**, **Pause**, revocation and expiry block subsequent actions and discard late results. The OS may already have dispatched an operation. Rienda cannot roll back a click or guarantee cancellation inside another application. Verify outcomes before retrying.
+- On macOS and Windows, locking the computer, putting it to sleep or switching user ends the current grant and refuses new requests. Unlocking accepts requests again without restoring any grant. A pause chosen by the owner stays in place.
+- The built-in practice run uses no agent and no real window. A request from a real agent ends it.
 - The task text is the agent's stated intent. Rienda does not interpret it or prove actions match it. Treat an agent request and all shared content as untrusted. A document can contain instructions intended to mislead a model.
 
 ## Where data goes
@@ -43,4 +47,4 @@ Configuration directories are `~/Library/Application Support` on macOS, `%AppDat
 - OS accessibility permission can be broad. Agent access is restricted by Rienda's checks. This is not an OS sandbox or a defense against malicious local software, a compromised client or a deceptive target application.
 - Known password fields and some sensitive apps are filtered. Labels, titles and control metadata are supplied by applications, vary across languages and can be missing or wrong. Ordinary text containing a secret can be read. Avoid sensitive applications entirely.
 - A window may display a different document under the same title, switch tabs or present changing content. A control may invoke external effects, including sending, deleting or purchasing. Stay present, use read-only where possible and stop before changing the contents of a shared window.
-- Lock detection depends on the platform and desktop session. On Linux, logind may be absent or unable to report the lock state. Pause or quit before locking, sleeping or leaving the device. Never run Rienda elevated.
+- Lock detection depends on the platform and desktop session. On Linux, logind may be absent or unable to report the lock state. There, pause or quit before leaving the device. Never run Rienda elevated.

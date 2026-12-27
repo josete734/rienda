@@ -1,0 +1,4 @@
+contact_links:
+  - name: Security issue · Problema de seguridad
+    url: https://github.com/josete734/rienda/security/advisories/new
+    about: Report it privately, never in a public issue · Informa en privado, nunca en una incidencia pública

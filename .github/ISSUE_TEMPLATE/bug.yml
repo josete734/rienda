@@ -1,0 +1,38 @@
+name: Bug report · Informar de un error
+description: Something doesn't work as documented · Algo no funciona como se indica
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports are public. Leave out keys, pairing links, computer names, personal data and screenshots of private windows. You can write in English or Spanish.
+
+        Los informes son públicos. No incluyas claves, enlaces de vinculación, nombres de equipos, datos personales ni capturas de ventanas privadas. Puedes escribir en español o en inglés.
+  - type: input
+    id: version
+    attributes:
+      label: Rienda version · Versión de Rienda
+      description: Shown at the bottom of Settings · Aparece al final de Ajustes
+      placeholder: 0.1.3
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system · Sistema operativo
+      description: On Linux, add the desktop and X11 or Wayland · En Linux, añade el escritorio y si usas X11 o Wayland
+      placeholder: macOS 15.2, Windows 11, Ubuntu 24.04 GNOME Wayland
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client · Cliente MCP
+      placeholder: T3 Code, Codex, Claude Code…
+  - type: textarea
+    id: report
+    attributes:
+      label: What happened · Qué ha pasado
+      description: Steps to reproduce with synthetic data, what you expected and what you saw · Pasos para reproducirlo con datos ficticios, qué esperabas y qué ha ocurrido
+    validations:
+      required: true
