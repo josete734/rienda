@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	version   = "0.1.2"
+	version   = "0.1.3"
 	localPort = "47821"
 	agentPort = "47822"
 	maxAgents = 16
