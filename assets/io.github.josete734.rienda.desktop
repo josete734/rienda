@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Rienda
+GenericName=Window sharing for AI agents
+GenericName[es]=Compartir ventanas con agentes de IA
+Comment=Review requests and share one window at a time
+Comment[es]=Revisa solicitudes y comparte una ventana cada vez
+Exec=rienda
+Icon=io.github.josete734.rienda
+Terminal=false
+StartupNotify=false
+Categories=Utility;Accessibility;
+Keywords=MCP;Assistant;Agent;Privacy;

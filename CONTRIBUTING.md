@@ -1,0 +1,71 @@
+# Contributing to Rienda
+
+Start with a small change that you can test using synthetic data. Report security issues [privately](SECURITY.md). For UI bugs include the OS, locale, theme, app version and a minimal reproduction. Redact credentials, personal information, device names and pairing links.
+
+## Layout
+
+- The Go standard library implements the permission state machine in `access.go`, credential storage in `config.go`, the MCP endpoint in `mcp.go` and the separate web interfaces in `http.go`.
+- `bridge.go` carries a small newline-delimited JSON protocol over private process pipes. `native/` contains the macOS Accessibility, Windows UI Automation and Linux AT-SPI adapters. Keep native handles and selectors out of MCP responses.
+- `ui/` is the shared panel. Assets are embedded at compile time. Keep strings in English and Spanish. No JS package installation is required.
+- `network.go` owns the optional foreground Tailscale Serve route. `qr.go` generates pairing codes locally. `scripts/art.go` renders the knot artwork.
+
+## Local checks
+
+Use Go 1.24 or newer. The JS syntax checks use an existing Node installation. On a platform supporting the Go race detector, run these checks from the repository root.
+
+```sh
+gofmt -l *.go scripts/*.go
+go vet ./...
+go test -count=1 -cover ./...
+go test -race -count=2 ./...
+node --check ui/app.js
+node --check ui/strings.js
+```
+
+The opt-in test below creates an in-memory fixture with a fake desktop, a time-limited local panel and no access to real applications. Open the first local URL in a disposable browser profile. It contains a single-use dashboard code. Do not copy the log into an issue. The fixture exits after four minutes or when you quit from Settings.
+
+```sh
+RIENDA_TEST_UI=1 go test -v -run '^TestPanelFixture$' -count=1 .
+```
+
+Set `RIENDA_TEST_COMPANION=1` as well to test the phone page in a second browser context on the same host. This exercises the permission flow on loopback. It does not start Tailscale.
+
+## Build a package
+
+All scripts write to `dist/`. The public workflow runs build and protocol checks on each supported OS. Native UI tests belong on disposable desktops containing no sensitive windows.
+
+### macOS
+
+Use Xcode with a macOS 14+ SDK, Swift, Go and the platform command line tools. The app combines arm64 and x86_64 binaries. Local builds are ad hoc signed.
+
+```sh
+./scripts/package-macos.sh
+```
+
+Maintainers can set `RIENDA_SIGN_IDENTITY` to a Developer ID Application identity for a signed distribution build. Submit the signed outer disk image to Apple's notary service with your own credentials. Staple and validate the ticket, verify the mounted app and assess the DMG with Gatekeeper before publishing. See [Apple's distribution guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution). Never store credentials or certificates in Git.
+
+### Windows
+
+Use x64 Windows with Go, PowerShell and .NET Framework 4.8. Build the Windows Forms tray app and portable ZIP from PowerShell.
+
+```powershell
+./scripts/package-windows.ps1
+```
+
+Set `RIENDA_TEST_WINDOWS=1` only in a dedicated interactive test session to exercise a synthetic Forms window. If Windows reports a locked input desktop, the smoke test verifies refusal and reports the skipped control actions.
+
+### Linux
+
+Build on Linux with Go. With `dpkg-deb` available, the script produces a DEB in addition to the portable archive. For the native smoke test use a disposable system with GTK 3, AT-SPI, D-Bus, Xvfb and Python 3.
+
+```sh
+./scripts/package-linux.sh amd64
+./scripts/package-linux.sh arm64
+dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/linux_smoke.py
+```
+
+## Before opening a change
+
+Exercise read-only and control grants, denied and expired requests, reference reuse, pause, revocation and exit. Confirm that no credential, title or text argument is recorded in Activity. Keep the desktop picker under human control. Do not add a fallback to raw input, arbitrary commands or an unauthenticated listener. Document any platform you could not test.
+
+Release maintainers create a draft targeting the exact tested commit on `main`. The manual **Attach desktop packages** workflow only uploads Windows and Linux packages to that draft. Add the independently signed and notarized Mac image, verify the downloaded archives and publish checksums before making the release public.

@@ -1,0 +1,12 @@
+/build/
+/dist/
+/rienda
+/rienda.exe
+*.tmp
+*.test
+.DS_Store
+.vscode/
+.env*
+.DEPLOY
+__pycache__/
+/build-*.*/

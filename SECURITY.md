@@ -1,0 +1,46 @@
+# Rienda security model
+
+Rienda is an early desktop beta for a trusted, single-user workstation. Keep your OS, agent and browser up to date. Use a disposable user account and non-sensitive documents when evaluating an agent. The permission boundary is implemented by Rienda, with the privileges of your signed-in account.
+
+## Report privately
+
+Use [GitHub private vulnerability reporting](https://github.com/josete734/rienda/security/advisories/new). Include the version, platform, expected behavior and a minimal reproduction with dummy data. Do not include real tokens, QR codes, hostnames, screenshots of private windows or personal files. Please keep security reports out of public issues.
+
+## Permission boundaries
+
+- A client authenticates to `/mcp` using a dedicated bearer key. It can ask for one task at a time. It cannot list your windows, select one, grant itself access, pair a phone or administer agents.
+- The owner reviews the task on the desktop or a paired phone. Only the owner interface obtains the approval ticket. The agent gets a separate request ID. Selecting the practice window requires no native window enumeration.
+- A grant identifies a single window and permission level. New grants require another decision. A request expires after two minutes. Access lasts up to 2, 5, 10 or 15 minutes. A successful read or action resets a two-minute inactivity timer within that limit. Polling does not renew access.
+- Read-only results omit actionable references. In control mode the agent receives temporary references to supported buttons and editable controls. A new snapshot or dispatched change invalidates previous references. Adapters keep native handles on the desktop and recheck the selected target.
+- **Stop**, **Pause**, revocation and expiry block subsequent actions and discard late results. The OS may already have dispatched an operation. Rienda cannot roll back a click or guarantee cancellation inside another application. Verify outcomes before retrying.
+- The task text is the agent's stated intent. Rienda does not interpret it or prove actions match it. Treat an agent request and all shared content as untrusted. A document can contain instructions intended to mislead a model.
+
+## Where data goes
+
+Rienda has no telemetry, account service or hosted relay. Your MCP client, model provider, browser extensions, clipboard manager and network software are separate trust decisions.
+
+| Data | Location and duration |
+| --- | --- |
+| Agent name, key digest and preferences | `Rienda/settings.json` in the OS user configuration directory. The credential itself is returned once and must be kept in the client's secret store. |
+| Owner dashboard | One-time, one-minute launch code in a URL fragment, exchanged for a session in the local web view or tab. Reopening with a new code replaces the previous controller. |
+| Window picker | Eligible application names and window titles are visible to the reviewing desktop or paired phone. Native adapters can retain handles and labels in memory. |
+| Shared window | Accessible values and controls are returned to the authorized MCP client, which may forward them to a remote model. Accessibility data can include off-screen content. |
+| Activity | Up to 100 in-memory events including time, operation, agent and application. No window titles, document contents, text arguments or keys in these events. A paired phone can also see up to five recent operations for the current grant. |
+| Phone | Pairing link in a QR or URL fragment, usable once for two minutes. Browser local storage holds a credential valid for at most eight hours. Unpairing, disconnecting remote access or quitting invalidates it. |
+
+Configuration directories are `~/Library/Application Support` on macOS, `%AppData%` on Windows and `$XDG_CONFIG_HOME` or `~/.config` on Linux. Quitting discards active grants, pending requests and remote service state. To remove an agent, revoke it in Rienda and delete its saved client credential. To reset everything, quit Rienda, remove its settings file and delete client credentials.
+
+## Network
+
+- The owner dashboard listens on `127.0.0.1:47821`. Local MCP listens on `127.0.0.1:47822`. Both run in your user session. Access checks include credentials, Host and Origin validation. Anyone controlling your account, local browser or processes can compromise the dashboard.
+- Remote access starts disabled. Enabling it requires Tailscale Serve and HTTPS. Rienda forwards a separate temporary listener on port 8443 of your tailnet. The route exposes MCP and the limited phone interface. It does not expose local settings. Tailscale ACLs or grants determine which devices can reach the route. Restrict it to trusted devices.
+- Agent keys work on both MCP endpoints while remote access is on. The connection wizard's address choice determines the URL it supplies. Create a separate key per client. Keep your phone locked, pair only your own device and keep pairing links private.
+- A paired phone can see the task, request details, eligible window titles and activity, approve or deny a request, and stop active access. It cannot create keys, change preferences or enable the network. Phone approval delegates real authority. A lost phone calls for immediate unpairing on the computer.
+- Do not expose these ports with router forwarding, public tunnels, Tailscale Funnel or a public reverse proxy. HTTPS certificates for Tailscale can expose device DNS names in public certificate transparency logs. See [Tailscale HTTPS](https://tailscale.com/kb/1153/enabling-https).
+
+## Known limits
+
+- OS accessibility permission can be broad. Agent access is restricted by Rienda's checks. This is not an OS sandbox or a defense against malicious local software, a compromised client or a deceptive target application.
+- Known password fields and some sensitive apps are filtered. Labels, titles and control metadata are supplied by applications, vary across languages and can be missing or wrong. Ordinary text containing a secret can be read. Avoid sensitive applications entirely.
+- A window may display a different document under the same title, switch tabs or present changing content. A control may invoke external effects, including sending, deleting or purchasing. Stay present, use read-only where possible and stop before changing the contents of a shared window.
+- Lock detection depends on the platform and desktop session. On Linux, logind may be absent or unable to report the lock state. Pause or quit before locking, sleeping or leaving the device. Never run Rienda elevated.

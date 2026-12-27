@@ -1,0 +1,358 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type fakeDriver struct {
+	changes atomic.Int32
+	read    func(context.Context) (nativeResponse, error)
+}
+
+func (d *fakeDriver) call(ctx context.Context, q nativeCall) (nativeResponse, error) {
+	switch q.Op {
+	case "windows":
+		return nativeResponse{Windows: []window{
+			{"1", "Notes", "Shopping list"}, {"2", "Terminal", "Shell"}, {"3", "Browser", "Rienda • Home"},
+			{"4", "1Password", "Vault"}, {"5", "Calculator", "Numbers"},
+		}}, nil
+	case "read":
+		if d.read != nil {
+			return d.read(ctx)
+		}
+		return nativeResponse{Controls: []control{
+			{Ref: "native-1", Role: "button", Name: "Toggle", Press: true},
+			{Ref: "native-2", Role: "text", Name: "Title", Edit: true},
+			{Ref: "native-3", Role: "password", Value: "must-not-appear"},
+		}}, nil
+	case "press", "fill":
+		if q.Window != "1" || q.Op == "press" && q.Ref != "native-1" || q.Op == "fill" && q.Ref != "native-2" {
+			return nativeResponse{Error: "stale"}, nil
+		}
+		d.changes.Add(1)
+		return nativeResponse{}, nil
+	}
+	return nativeResponse{}, errors.New("unknown action")
+}
+
+func testHub(t *testing.T) (*hub, credential, string, *fakeDriver) {
+	t.Helper()
+	cfg, _ := loadConfig("")
+	cfg.Preferences.Device = "Test device"
+	d := &fakeDriver{}
+	h := newHub(cfg, "", d)
+	c, raw, err := h.addAgent("Test client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, c, raw, d
+}
+func offer(t *testing.T, h *hub, c credential, mode string) (string, string) {
+	t.Helper()
+	o, err := h.request(c, "Check the notes", mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := o["request_id"].(string)
+	ticket := h.snapshot(false)["session"].(object)["ticket"].(string)
+	if ticket == id {
+		t.Fatal("owner and agent share a capability")
+	}
+	ws, e := h.windows(t.Context(), ticket)
+	if e != nil || len(ws) != 3 {
+		t.Fatalf("window picker: %+v %v", ws, e)
+	}
+	return id, ticket
+}
+func grant(t *testing.T, h *hub, c credential, mode string) string {
+	t.Helper()
+	id, ticket := offer(t, h, c, mode)
+	if e := h.decide(ticket, "1", mode); e != nil {
+		t.Fatal(e)
+	}
+	return id
+}
+
+func TestOwnerControlsTargetAndMode(t *testing.T) {
+	h, c, _, d := testHub(t)
+	id, ticket := offer(t, h, c, "read")
+	if _, e := h.operate(t.Context(), c.ID, id, "read", "", ""); e != fault("waiting_for_owner") {
+		t.Fatal(e)
+	}
+	if e := h.decide(id, "1", "read"); e == nil {
+		t.Fatal("request self-approved")
+	}
+	for _, bad := range []string{"2", "3", "4", "forged"} {
+		if e := h.decide(ticket, bad, "read"); e != fault("unknown_window") {
+			t.Fatal(bad, e)
+		}
+	}
+	if e := h.decide(ticket, "1", "control"); e != fault("read_only") {
+		t.Fatal(e)
+	}
+	if e := h.decide(ticket, "1", "read"); e != nil {
+		t.Fatal(e)
+	}
+	if e := h.decide(ticket, "5", "read"); e == nil {
+		t.Fatal("approval replayed")
+	}
+	data, e := h.operate(t.Context(), c.ID, id, "read", "", "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, _ := json.Marshal(data)
+	for _, word := range []string{"native-", "password", "must-not-appear", "\"ref\"", "\"press\"", "\"edit\""} {
+		if strings.Contains(string(b), word) {
+			t.Fatal(string(b))
+		}
+	}
+	if _, e = h.operate(t.Context(), c.ID, id, "press", "native-1", ""); e != fault("read_only") {
+		t.Fatal(e)
+	}
+	if d.changes.Load() != 0 {
+		t.Fatal("unexpected action")
+	}
+}
+
+func TestRefIsSingleUseAndScoped(t *testing.T) {
+	h, c, _, d := testHub(t)
+	id := grant(t, h, c, "control")
+	read := func() []control {
+		o, e := h.operate(t.Context(), c.ID, id, "read", "", "")
+		if e != nil {
+			t.Fatal(e)
+		}
+		return o["controls"].([]control)
+	}
+	first := read()
+	newest := read()
+	for _, tc := range []struct {
+		id, who, op, ref, value string
+		want                    fault
+	}{
+		{id, c.ID, "press", first[0].Ref, "", "stale"},
+		{id, "someone", "press", newest[0].Ref, "", "closed"},
+		{"fake", c.ID, "press", newest[0].Ref, "", "closed"},
+		{id, c.ID, "fill", newest[0].Ref, "text", "unsupported"},
+		{id, c.ID, "fill", newest[1].Ref, "ok\nsubmit", "unsupported"},
+		{id, c.ID, "fill", newest[1].Ref, "ok\tother", "unsupported"},
+		{id, c.ID, "fill", newest[1].Ref, strings.Repeat("a", 1025), "unsupported"},
+	} {
+		if _, e := h.operate(t.Context(), tc.who, tc.id, tc.op, tc.ref, tc.value); e != tc.want {
+			t.Fatalf("%+v => %v", tc, e)
+		}
+	}
+	if _, e := h.operate(t.Context(), c.ID, id, "press", newest[0].Ref, ""); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := h.operate(t.Context(), c.ID, id, "press", newest[0].Ref, ""); e != fault("stale") {
+		t.Fatal(e)
+	}
+	if _, e := h.operate(t.Context(), c.ID, id, "fill", read()[1].Ref, "Private note"); e != nil {
+		t.Fatal(e)
+	}
+	if d.changes.Load() != 2 {
+		t.Fatal("replayed action")
+	}
+	b, _ := json.Marshal(h.snapshot(false)["events"])
+	for _, s := range []string{"Private note", "Shopping list", "Check the notes", newest[0].Ref} {
+		if strings.Contains(string(b), s) {
+			t.Fatal("activity leak")
+		}
+	}
+}
+func TestExpiration(t *testing.T) {
+	for _, test := range []string{"pending", "idle", "absolute", "denied", "revoked", "settings", "pause", "disconnect", "native error"} {
+		t.Run(test, func(t *testing.T) {
+			h, c, raw, d := testHub(t)
+			instant := time.Now()
+			h.now = func() time.Time { return instant }
+			id, ticket := offer(t, h, c, "control")
+			if test != "pending" && test != "denied" {
+				if e := h.decide(ticket, "1", "control"); e != nil {
+					t.Fatal(e)
+				}
+			}
+			switch test {
+			case "pending":
+				instant = instant.Add(requestLifetime)
+			case "idle":
+				instant = instant.Add(idleLifetime - time.Second)
+				_, _ = h.status(c.ID, id, false)
+				instant = instant.Add(time.Second)
+			case "absolute":
+				for range 4 {
+					instant = instant.Add(time.Minute)
+					if _, e := h.operate(t.Context(), c.ID, id, "read", "", ""); e != nil {
+						t.Fatal(e)
+					}
+				}
+				instant = instant.Add(time.Minute)
+			case "denied":
+				if e := h.decide(ticket, "", "deny"); e != nil {
+					t.Fatal(e)
+				}
+			case "revoked":
+				if e := h.revoke(c.ID); e != nil {
+					t.Fatal(e)
+				}
+				if _, ok := h.authenticate(raw); ok {
+					t.Fatal("still authenticated")
+				}
+				if _, e := h.request(c, "New", "read"); e != fault("revoked") {
+					t.Fatal(e)
+				}
+			case "settings":
+				p := h.cfg.Preferences
+				p.ReadOnly = true
+				if e := h.configure(p); e != nil {
+					t.Fatal(e)
+				}
+			case "pause":
+				h.setPaused(true)
+				h.setPaused(false)
+			case "disconnect":
+				h.stop("stopped")
+			case "native error":
+				d.read = func(context.Context) (nativeResponse, error) { return nativeResponse{Error: "locked"}, nil }
+				if _, e := h.operate(t.Context(), c.ID, id, "read", "", ""); e != fault("locked") {
+					t.Fatal(e)
+				}
+			}
+			if _, e := h.operate(t.Context(), c.ID, id, "read", "", ""); e != fault("closed") {
+				t.Fatalf("still available: %v", e)
+			}
+		})
+	}
+}
+
+func TestStopInterruptsReadAndDiscardsResult(t *testing.T) {
+	h, c, _, d := testHub(t)
+	id := grant(t, h, c, "read")
+	busy := make(chan struct{})
+	d.read = func(ctx context.Context) (nativeResponse, error) {
+		close(busy)
+		<-ctx.Done()
+		return nativeResponse{Controls: []control{{Name: "sensitive"}}}, nil
+	}
+	done := make(chan error)
+	go func() { _, e := h.operate(t.Context(), c.ID, id, "read", "", ""); done <- e }()
+	<-busy
+	if _, e := h.operate(t.Context(), c.ID, id, "read", "", ""); e != fault("busy") {
+		t.Fatal(e)
+	}
+	h.stop("stopped")
+	select {
+	case e := <-done:
+		if e != fault("closed") {
+			t.Fatal(e)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stop hung")
+	}
+}
+
+func TestNoPlaintextOrPersistedGrant(t *testing.T) {
+	cfg, _ := loadConfig("")
+	path := filepath.Join(t.TempDir(), "Rienda", "settings.json")
+	h := newHub(cfg, path, &fakeDriver{})
+	c, key, e := h.addAgent("Assistant")
+	if e != nil {
+		t.Fatal(e)
+	}
+	grant(t, h, c, "control")
+	if _, _, e = h.addAgent("assistant"); e != fault("name_taken") {
+		t.Fatal(e)
+	}
+	b, e := os.ReadFile(path)
+	if e != nil || strings.Contains(string(b), key) || strings.Contains(string(b), "Shopping list") {
+		t.Fatal("unexpected persisted state", e)
+	}
+	saved, e := loadConfig(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	again := newHub(saved, path, nil)
+	if _, ok := again.authenticate(key); !ok || again.session != nil {
+		t.Fatal("agent or session restoration")
+	}
+	if e = again.revoke(c.ID); e != nil {
+		t.Fatal(e)
+	}
+	saved, e = loadConfig(path)
+	if e != nil || len(saved.Agents) != 0 {
+		t.Fatal(e)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, e = loadConfig(path); e == nil {
+		t.Fatal("corrupt settings accepted")
+	}
+}
+
+func TestPracticeCannotAccessAnApp(t *testing.T) {
+	h, _, _, d := testHub(t)
+	a := application{h: h}
+	if _, e := a.manage(t.Context(), "practice", input{}, false); e != nil {
+		t.Fatal(e)
+	}
+	ticket := h.session.Ticket
+	windows, e := h.windows(t.Context(), ticket)
+	if e != nil || len(windows) != 1 || windows[0].ID != demoID {
+		t.Fatal(windows, e)
+	}
+	if h.decide(ticket, "1", "control") == nil {
+		t.Fatal("practice gained native control")
+	}
+	if e := h.decide(ticket, demoID, "control"); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := h.tryPad(t.Context()); e != nil || !h.session.Pad.On || d.changes.Load() != 0 {
+		t.Fatal(e)
+	}
+}
+func TestAgentCanUsePracticeWithoutDesktopPermission(t *testing.T) {
+	h, c, _, _ := testHub(t)
+	h.driver = nil // A new installation without an accessible desktop.
+	request, err := h.request(c, "Turn on the practice light", "control")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := request["request_id"].(string)
+	ticket := h.snapshot(false)["session"].(object)["ticket"].(string)
+	if e := h.decide(ticket, "1", "control"); e != fault("unknown_window") {
+		t.Fatal("real windows must be offered by the native picker first")
+	}
+	if e := h.decide(ticket, demoID, "control"); e != nil {
+		t.Fatal(e)
+	}
+	read, e := h.operate(t.Context(), c.ID, id, "read", "", "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	snapshot := read["controls"].([]control)
+	if len(snapshot) != 2 || snapshot[1].Name != "Light" || snapshot[1].Value != "off" {
+		t.Fatal(snapshot)
+	}
+	if _, e = h.operate(t.Context(), c.ID, id, "press", snapshot[1].Ref, ""); e != nil {
+		t.Fatal(e)
+	}
+	if !h.snapshot(false)["session"].(object)["pad"].(pad).On {
+		t.Fatal("light stayed off")
+	}
+	if _, e := h.tryPad(t.Context()); e != fault("closed") {
+		t.Fatal("wrong practice owner")
+	}
+	if _, e = h.status(c.ID, id, true); e != nil || h.session != nil {
+		t.Fatal("did not end")
+	}
+}

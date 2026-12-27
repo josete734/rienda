@@ -1,0 +1,342 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func post(t *testing.T, hd http.Handler, origin, path, token, body string, headers map[string]string, want int) object {
+	t.Helper()
+	r := httptest.NewRequest("POST", origin+path, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer "+token)
+	for k, v := range headers {
+		if k == "Host" {
+			r.Host = v
+		} else {
+			r.Header.Set(k, v)
+		}
+	}
+	w := httptest.NewRecorder()
+	hd.ServeHTTP(w, r)
+	if w.Code != want {
+		t.Fatalf("%s HTTP %d, want %d: %s", path, w.Code, want, w.Body.String())
+	}
+	var out object
+	if w.Body.Len() > 0 && json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		t.Fatal(w.Body.String())
+	}
+	return out
+}
+
+func TestSeparateAuthorities(t *testing.T) {
+	h, _, raw, _ := testHub(t)
+	a := application{h: h, adminURL: "http://127.0.0.1:8081", mcpURL: "http://127.0.0.1:8082"}
+	admin := a.handler(ownerUI, a.adminURL)
+	agents := a.handler(agentAPI, a.mcpURL)
+	link := a.launch()
+	code := strings.Split(link, "#open/")[1]
+	post(t, admin, a.adminURL, "/api/bootstrap", raw, "{}", nil, 401)
+	token := post(t, admin, a.adminURL, "/api/bootstrap", code, "{}", nil, 200)["token"].(string)
+	post(t, admin, a.adminURL, "/api/bootstrap", code, "{}", nil, 401)
+	post(t, admin, a.adminURL, "/api/status", raw, "{}", nil, 401)
+	post(t, admin, a.adminURL, "/api/status", token, "{}", nil, 200)
+	post(t, agents, a.mcpURL, "/api/status", token, "{}", nil, 404)
+	post(t, agents, a.mcpURL, "/mcp", token, "{}", nil, 401)
+	for _, header := range []map[string]string{{"Origin": "null"}, {"Origin": "https://evil.invalid"}, {"Host": "evil.invalid"}, {"Sec-Fetch-Site": "cross-site"}} {
+		post(t, agents, a.mcpURL, "/mcp", raw, "{}", header, 403)
+		post(t, admin, a.adminURL, "/api/status", token, "{}", header, 403)
+	}
+	post(t, agents, a.mcpURL, "/mcp?key=invalid", raw, "{}", nil, 403)
+	post(t, agents, a.mcpURL, "/mcp", raw, "{}", map[string]string{"Content-Type": "text/plain"}, 415)
+	post(t, agents, a.mcpURL, "/mcp", raw, strings.Repeat("a", 65537), nil, 413)
+	post(t, agents, a.mcpURL, "/mcp", raw, "{", nil, 400)
+	post(t, agents, a.mcpURL, "/mcp", raw, "[]", nil, 400)
+	post(t, agents, a.mcpURL, "/mcp", raw, "{}", nil, 400)
+	post(t, admin, a.adminURL, "/api/status", token, "{}{}", nil, 400)
+}
+
+func TestPhoneScopePairAndRevoke(t *testing.T) {
+	h, c, raw, _ := testHub(t)
+	a := application{h: h}
+	timeNow := time.Now()
+	h.now = func() time.Time { return timeNow }
+	if _, err := h.invite(); err == nil {
+		t.Fatal("remote invite enabled at startup")
+	}
+	origin := "https://computer.test.ts.net:8443"
+	h.remote = origin
+	phone := a.handler(companion, origin)
+	link, err := h.invite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := strings.Split(link, "#pair/")[1]
+	post(t, phone, origin, "/api/bootstrap", raw, "{}", nil, 401)
+	token := post(t, phone, origin, "/api/bootstrap", code, "{}", nil, 200)["token"].(string)
+	post(t, phone, origin, "/api/bootstrap", code, "{}", nil, 401)
+	for _, op := range []string{"add", "revoke", "preferences", "network", "pause", "invite", "quit", "practice", "clear", "permission"} {
+		res := post(t, phone, origin, "/api/"+op, token, "{}", nil, 400)
+		if res["error"] != "forbidden" {
+			t.Fatal(op, res)
+		}
+	}
+	state := post(t, phone, origin, "/api/status", token, "{}", nil, 200)
+	if state["agents"] != nil || state["events"] != nil {
+		t.Fatal("owner details leaked")
+	}
+	id, ticket := offer(t, h, c, "read")
+	post(t, phone, origin, "/api/decide", token, fmt.Sprintf("{\"ticket\":%q,\"mode\":\"read\",\"window\":\"1\"}", ticket), nil, 200)
+	out, _ := h.status(c.ID, id, false)
+	if out["state"] != "ready" {
+		t.Fatal(out)
+	}
+	h.unpair()
+	post(t, phone, origin, "/api/status", token, "{}", nil, 401)
+	if h.session != nil {
+		t.Fatal("session survived phone revoke")
+	}
+	link, _ = h.invite()
+	timeNow = timeNow.Add(2 * time.Minute)
+	post(t, phone, origin, "/api/bootstrap", strings.Split(link, "#pair/")[1], "{}", nil, 401)
+}
+
+func TestModernDiscoveryAndLegacy(t *testing.T) {
+	h, _, raw, _ := testHub(t)
+	a := application{h: h}
+	origin := "http://127.0.0.1:8080"
+	hd := a.handler(agentAPI, origin)
+	headers := map[string]string{"MCP-Protocol-Version": modern, "Mcp-Method": "server/discover"}
+	body := "{\"jsonrpc\":\"2.0\",\"method\":\"server/discover\",\"id\":1,\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"test\",\"version\":\"1\"},\"io.modelcontextprotocol/clientCapabilities\":{}}}}"
+	send := func(s string, code int) object { return post(t, hd, origin, "/mcp", raw, s, headers, code) }
+	if send(body, 200)["result"].(object)["resultType"] != "complete" {
+		t.Fatal("missing discovery")
+	}
+	headers["Mcp-Method"] = "tools/list"
+	if send(body, 400)["error"].(object)["code"] != float64(-32020) {
+		t.Fatal("header mismatch")
+	}
+	headers["MCP-Protocol-Version"] = "2040-01-01"
+	if send(body, 400)["error"].(object)["code"] != float64(-32022) {
+		t.Fatal("version mismatch")
+	}
+	headers = nil
+	send("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", 202)
+	send("{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"request_access\"}}", 400)
+	if h.session != nil {
+		t.Fatal("notification caused side effect")
+	}
+	for _, p := range protocols[1:] {
+		res := send(fmt.Sprintf("{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"id\":0,\"params\":{\"protocolVersion\":%q}}", p), 200)
+		if res["result"].(object)["protocolVersion"] != p {
+			t.Fatal(res)
+		}
+	}
+}
+
+func TestMCPOverLoopback(t *testing.T) {
+	h, _, raw, d := testHub(t)
+	a := &application{h: h}
+	s := httptest.NewUnstartedServer(nil)
+	origin := "http://" + s.Listener.Addr().String()
+	s.Config.Handler = a.handler(agentAPI, origin)
+	s.Start()
+	defer s.Close()
+	count := 0
+	rpc := func(method string, args object) object {
+		t.Helper()
+		count++
+		data, _ := json.Marshal(object{"jsonrpc": "2.0", "id": count, "method": method, "params": args})
+		req, _ := http.NewRequestWithContext(t.Context(), "POST", s.URL+"/mcp", strings.NewReader(string(data)))
+		req.Header.Set("Authorization", "Bearer "+raw)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("MCP-Protocol-Version", "2025-11-25")
+		res, e := s.Client().Do(req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer res.Body.Close()
+		var body object
+		if e = json.NewDecoder(res.Body).Decode(&body); e != nil || res.StatusCode != 200 {
+			t.Fatal(e, res.StatusCode)
+		}
+		if body["id"] != float64(count) {
+			t.Fatal(body)
+		}
+		if body["error"] != nil {
+			return body
+		}
+		return body["result"].(object)
+	}
+	call := func(name string, args object) object {
+		t.Helper()
+		r := rpc("tools/call", object{"name": name, "arguments": args})
+		if r["error"] != nil {
+			return r
+		}
+		return r["structuredContent"].(object)
+	}
+	if len(rpc("tools/list", object{})["tools"].([]any)) != 6 {
+		t.Fatal("wrong tool count")
+	}
+	if call("approve", object{})["error"] == nil {
+		t.Fatal("exposed consent")
+	}
+	if call("request_access", object{"task": "Try", "mode": "read", "window": "1"})["error"] == nil {
+		t.Fatal("untrusted window")
+	}
+	pending := call("request_access", object{"task": "Check my note", "mode": "control"})
+	id := pending["request_id"].(string)
+	args := object{"request_id": id}
+	if call("access_status", args)["state"] != "waiting_for_owner" {
+		t.Fatal("did not await consent")
+	}
+	if call("read_window", args)["error"] != "waiting_for_owner" {
+		t.Fatal("data leaked")
+	}
+	ticket := h.snapshot(false)["session"].(object)["ticket"].(string)
+	if _, e := h.windows(t.Context(), ticket); e != nil {
+		t.Fatal(e)
+	}
+	if e := h.decide(ticket, "1", "control"); e != nil {
+		t.Fatal(e)
+	}
+	if call("access_status", args)["state"] != "ready" {
+		t.Fatal("approval missing")
+	}
+	first := call("read_window", args)["controls"].([]any)[0].(object)
+	change := object{"request_id": id, "ref": first["ref"]}
+	if call("press", change)["state"] != "done" {
+		t.Fatal("button failed")
+	}
+	if call("press", change)["error"] != "stale" {
+		t.Fatal("replay")
+	}
+	if d.changes.Load() != 1 {
+		t.Fatal("duplicate mutation")
+	}
+	if call("end_access", args)["state"] != "closed" || call("read_window", args)["error"] != "closed" {
+		t.Fatal("did not stop")
+	}
+}
+
+func TestPairingQR(t *testing.T) {
+	url := "https://test-host.example.ts.net:8443/phone#pair/0123456789-abcdefghijklmABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	encoded := strings.TrimPrefix(qrData(url), "data:image/png;base64,")
+	b, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(b) < 256 || qrData(strings.Repeat("x", 272)) != "" {
+		t.Fatal("invalid QR")
+	}
+	if p := os.Getenv("RIENDA_TEST_QR"); p != "" {
+		if e := os.WriteFile(p, b, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+}
+
+// A local-only test harness for isolated browser tests. No real desktop driver,
+// saved keys or access to the owner's configuration.
+func TestPanelFixture(t *testing.T) {
+	if os.Getenv("RIENDA_TEST_UI") != "1" {
+		t.Skip("run via the UI test harness")
+	}
+	h, _, _, _ := testHub(t)
+	h.cfg.Agents = nil
+	h.cfg.Preferences.Device = "Studio"
+	h.cfg.Preferences.Language = "es"
+	h.cfg.Preferences.Theme = "light"
+	ctx, quit := context.WithCancel(t.Context())
+	defer quit()
+	listener, e := net.Listen("tcp4", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	agent, e := net.Listen("tcp4", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	app := &application{h: h, adminURL: "http://" + listener.Addr().String(), mcpURL: "http://" + agent.Addr().String(), quit: quit}
+	if os.Getenv("RIENDA_TEST_COMPANION") == "1" {
+		remote, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.remote = "http://" + remote.Addr().String()
+		phone := httpServer(app.handler(companion, h.remote))
+		defer phone.Close()
+		go func() { _ = phone.Serve(remote) }()
+	}
+	ui := httpServer(app.handler(ownerUI, app.adminURL))
+	service := httpServer(app.handler(agentAPI, app.mcpURL))
+	defer ui.Close()
+	defer service.Close()
+	go func() { _ = ui.Serve(listener) }()
+	go func() { _ = service.Serve(agent) }()
+	fmt.Println("FIXTURE", app.launch(), app.mcpURL)
+	select {
+	case <-ctx.Done():
+	case <-time.After(4 * time.Minute):
+	}
+}
+
+func TestBridgeRoundtrip(t *testing.T) {
+	in, childOut := io.Pipe()
+	childIn, out := io.Pipe()
+	defer childOut.Close()
+	defer childIn.Close()
+	b := newPipe(in, out, func(string) {})
+	go func() {
+		var call nativeCall
+		if json.NewDecoder(childIn).Decode(&call) != nil {
+			return
+		}
+		_ = json.NewEncoder(childOut).Encode(nativeResponse{ID: call.ID, Controls: []control{{Role: "button", Name: "OK"}}})
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	result, e := b.call(ctx, nativeCall{Op: "read"})
+	if e != nil || len(result.Controls) != 1 || result.Controls[0].Name != "OK" {
+		t.Fatal(result, e)
+	}
+}
+
+type revokingReader struct {
+	io.Reader
+	revoke func()
+}
+
+func (r *revokingReader) Read(p []byte) (int, error) {
+	if r.revoke != nil {
+		r.revoke()
+		r.revoke = nil
+	}
+	return r.Reader.Read(p)
+}
+
+func TestPhoneRevokedDuringRequest(t *testing.T) {
+	h, _, _, _ := testHub(t)
+	origin := "https://computer.test.ts.net:8443"
+	h.remote = origin
+	h.phoneHash = digest("test-phone")
+	h.phoneExpires = time.Now().Add(time.Hour)
+	app := &application{h: h}
+	req := httptest.NewRequest("POST", origin+"/api/status", &revokingReader{strings.NewReader("{}"), h.unpair})
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer test-phone")
+	response := httptest.NewRecorder()
+	app.handler(companion, origin).ServeHTTP(response, req)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked phone got %d", response.Code)
+	}
+}

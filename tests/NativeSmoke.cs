@@ -1,0 +1,85 @@
+// Run only on a disposable Windows CI desktop. The fixture has no external data.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+using System.Windows.Forms;
+using Map = System.Collections.Generic.Dictionary<string, object>;
+
+public class NativeSmoke
+{
+    private const string Title = "Paper Boat Test";
+    private static volatile bool clicked;
+    private static volatile bool edited;
+
+    private static Form window;
+
+    private static void Fixture()
+    {
+        window = new Form { Text = Title, Width = 410, Height = 210 };
+        var button = new Button { Text = "Light", Left = 15, Top = 15, Width = 120 };
+        var field = new TextBox { Left = 15, Top = 55, Width = 220, AccessibleName = "Note", Text = "Draft" };
+        var password = new TextBox { Left = 15, Top = 95, Width = 220, AccessibleName = "Secret",
+            UseSystemPasswordChar = true, Text = "hidden-test-value" };
+        button.Click += (s, e) => { clicked = true; };
+        field.TextChanged += (s, e) => { edited = field.Text == "Ready"; };
+        window.Controls.AddRange(new Control[] { button, field, password });
+        window.FormClosed += (s,e) => { Environment.ExitCode = clicked && edited ? 0 : 1; };
+        Application.Run(window);
+    }
+
+    private static List<Map> Read(AccessibilityBridge bridge, string key)
+    {
+        var result = bridge.Handle(new Map { { "op", "read" }, { "window", key } });
+        if (result.ContainsKey("error")) throw new Exception("Read: " + result["error"]);
+        var items = (List<Map>)result["controls"];
+        foreach (var item in items)
+            if ((string)item["value"] == "hidden-test-value") throw new Exception("Protected text exposed");
+        return items;
+    }
+
+    [MTAThread]
+    public static int Main(string[] args)
+    {
+        if (args.Length > 0) { Fixture(); return Environment.ExitCode; }
+        using (var child = Process.Start(Application.ExecutablePath, "window"))
+        {
+            try
+            {
+                if (!child.WaitForInputIdle(8000)) throw new Exception("No Windows Forms desktop");
+                var adapter = new AccessibilityBridge();
+                string key = "";
+                for (int attempt = 0; attempt < 10 && key == ""; attempt++)
+                {
+                    Thread.Sleep(300);
+                    var windows = adapter.Handle(new Map { { "op", "windows" } });
+                    if (windows.ContainsKey("error") && (string)windows["error"] == "locked")
+                    {
+                        Console.WriteLine("No interactive input desktop. Confirmed locked refusal. Native actions skipped.");
+                        return 0;
+                    }
+                    foreach (var item in (List<Map>)windows["windows"])
+                        if ((string)item["title"] == Title) key = (string)item["id"];
+                }
+                if (key == "") throw new Exception("Fixture not found by UI Automation");
+                var controls = Read(adapter, key);
+                var button = controls.Find(x => (string)x["name"] == "Light" && (bool)x["press"]);
+                if (button == null) throw new Exception("Missing button");
+                var press = new Map { { "op","press" }, { "window",key }, { "ref",button["ref"] } };
+                if (adapter.Handle(press).ContainsKey("error")) throw new Exception("Invoke failed");
+                if (!adapter.Handle(press).ContainsKey("error")) throw new Exception("Reference replay");
+                Thread.Sleep(200);
+                var edit = Read(adapter, key).Find(x => (bool)x["edit"] && (string)x["value"] == "Draft");
+                if (edit == null) throw new Exception("Missing text field");
+                var set = new Map { { "op","fill" }, { "window",key }, { "ref",edit["ref"] }, { "value","Ready" } };
+                if (adapter.Handle(set).ContainsKey("error")) throw new Exception("Edit failed");
+                if (!Read(adapter,key).Exists(x => (string)x["value"] == "Ready")) throw new Exception("Edit not applied");
+                child.CloseMainWindow();
+                if (!child.WaitForExit(3000) || child.ExitCode != 0) throw new Exception("Native actions did not reach fixture");
+                Console.WriteLine("Windows UI Automation: window, read, invoke, edit, secure field and reference invalidation passed.");
+                return 0;
+            }
+            finally { if (!child.HasExited) child.Kill(); }
+        }
+    }
+}

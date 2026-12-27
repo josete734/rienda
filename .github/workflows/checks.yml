@@ -1,0 +1,67 @@
+name: Desktop checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Fetch the public source at the tested commit
+        shell: bash
+        run: |
+          git init -q
+          git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Check the protocol and permission boundaries
+        shell: bash
+        run: |
+          go version
+          test -z "$(gofmt -l *.go scripts/*.go)"
+          go vet ./...
+          go test -count=1 -cover ./...
+          node --check ui/app.js
+          node --check ui/strings.js
+      - name: Check for data races
+        if: runner.os == 'Linux'
+        run: go test -race -count=2 ./...
+      - name: Exercise native Linux controls on a private GTK desktop
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m py_compile native/linux/bridge.py tests/linux_smoke.py
+          dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/linux_smoke.py
+      - name: Package Linux x64 and arm64
+        if: runner.os == 'Linux'
+        run: |
+          ./scripts/package-linux.sh amd64
+          ./scripts/package-linux.sh arm64
+          for pkg in dist/*.deb; do dpkg-deb --info "$pkg"; done
+          tar -xzf dist/Rienda-Linux-amd64.tar.gz
+          ./Rienda/rienda --version
+      - name: Build Windows and exercise an isolated Windows Forms fixture
+        if: runner.os == 'Windows'
+        env:
+          RIENDA_TEST_WINDOWS: '1'
+        run: ./scripts/package-windows.ps1
+      - name: Build and verify the universal app
+        if: runner.os == 'macOS'
+        env:
+          RIENDA_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          ./scripts/package-macos.sh
+          bash tests/macos_smoke.sh

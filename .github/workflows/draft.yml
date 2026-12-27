@@ -1,0 +1,51 @@
+name: Attach desktop packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing draft release for this main commit, e.g. v0.1.0
+        required: true
+        type: string
+
+# Only a maintainer can dispatch this job. Never upload to a public release.
+permissions:
+  contents: write
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - name: Fetch exact source
+        shell: bash
+        run: |
+          git init -q
+          git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go test -count=1 ./...
+      - if: runner.os == 'Windows'
+        name: Build Windows portable bundle
+        run: ./scripts/package-windows.ps1
+      - if: runner.os == 'Linux'
+        name: Build Linux packages
+        run: |
+          ./scripts/package-linux.sh amd64
+          ./scripts/package-linux.sh arm64
+      - name: Upload packages to the matching draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$RELEASE_TAG" = "v$(awk -F '"' '/version[[:space:]]+=/ {print $2;exit}' config.go)"
+          info=$(gh release view "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --json isDraft,targetCommitish -q '[.isDraft,.targetCommitish]|@tsv')
+          test "$info" = "$(printf 'true\t%s' "$GITHUB_SHA")"
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" dist/*

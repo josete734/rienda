@@ -1,0 +1,250 @@
+"""AT-SPI adapter for a logged-in Linux desktop. No synthesized input."""
+import ctypes as C
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+
+P, I = C.c_void_p, C.c_int
+
+
+class Ref:
+    def __init__(self, value):
+        self.ptr = value
+
+    def __bool__(self):
+        return bool(self.ptr)
+
+    def __del__(self):
+        if self.ptr:
+            unref(self.ptr)
+
+
+def api(lib, name, result, *args):
+    function = getattr(lib, name)
+    function.argtypes, function.restype = args, result
+    return function
+
+
+def string(ptr, limit=500):
+    if not ptr:
+        return ""
+    try:
+        return C.string_at(ptr).decode("utf-8", "replace")[:limit]
+    finally:
+        free(ptr)
+
+
+def states(node, *ids):
+    bits = Ref(get_states(node))
+    return bool(bits) and all(contains(bits.ptr, value) for value in ids)
+
+
+def children(node, limit):
+    for index in range(min(limit, child_count(node, None))):
+        child = Ref(child_at(node, index, None))
+        if child:
+            yield index, child
+
+
+def attr(node):
+    return string(name(node, None), 160)
+
+
+def refreshed():
+    # Process queued AX events before validating any retained object.
+    for _ in range(128):
+        if not iteration(None, False):
+            break
+
+
+def locked():
+    # Use logind when available. It is not present in every graphical session.
+    if not os.path.exists("/usr/bin/loginctl"):
+        return False
+    try:
+        report = subprocess.run(
+            ["/usr/bin/loginctl", "show-session", os.environ.get("XDG_SESSION_ID") or "self",
+             "-p", "LockedHint", "-p", "Active"],
+            text=True, capture_output=True, timeout=1, check=False,
+        ).stdout
+        return "LockedHint=yes" in report or "Active=no" in report
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
+def list_windows():
+    global windows, controls
+    previous = {(ref.ptr, pid, title): token for token, (ref, pid, title) in windows.items()}
+    roots, found = {}, []
+    controls.clear()
+    desktop = Ref(get_desktop(0))
+    if not desktop:
+        return {"error": "no_desktop"}
+    for _, app in children(desktop.ptr, 100):
+        if time.monotonic() > until:
+            break
+        label = attr(app.ptr)
+        if not label:
+            continue
+        for _, item in children(app.ptr, 32):
+            if role(item.ptr, None) not in (23, 69) or not states(item.ptr, 25):
+                continue
+            title = attr(item.ptr)
+            pid = process_id(item.ptr, None)
+            if not title or not pid:
+                continue
+            token = previous.get((item.ptr, pid, title)) or secrets.token_hex(16)
+            roots[token] = (item, pid, title)
+            found.append({"id": token, "app": label, "title": title})
+            if len(found) >= 80:
+                break
+        if len(found) >= 80:
+            break
+    windows = roots
+    return {"windows": found}
+
+
+def action(node):
+    iface = Ref(get_action(node))
+    if iface:
+        for index in range(min(10, action_count(iface.ptr, None))):
+            verb = string(action_name(iface.ptr, index, None)).lower()
+            if verb in ("press", "activate", "click", "toggle", "select"):
+                return iface, index
+    return None
+
+
+def inspect(root, token):
+    controls.clear()
+    result = []
+    visited = set()
+    limited = False
+
+    def walk(item, path):
+        nonlocal limited
+        if limited or time.monotonic() > until or len(visited) >= 600 or len(result) >= 200:
+            limited = True
+            return
+        if len(path) > 24 or item.ptr in visited:
+            return
+        visited.add(item.ptr)
+        code = role(item.ptr, None)
+        if code <= 0 or code in (40, 60) or path and code in (16, 23, 69):
+            return
+        label = attr(item.ptr)
+        role_label = string(role_name(item.ptr, None), 48)
+        sensitive = any(part in label.lower() for part in ("password", "passcode", "contraseña", "one-time code"))
+        if sensitive:
+            return
+        if path and states(item.ptr, 25):
+            enabled = states(item.ptr, 8, 24)
+            clickable = enabled and code in (7, 43, 44, 62) and bool(action(item.ptr))
+            writable = enabled and code in (61, 79) and states(item.ptr, 7) and bool(Ref(get_edit(item.ptr)))
+            value = ""
+            if code in (61, 79, 94):
+                desc = Ref(get_text_iface(item.ptr))
+                if desc:
+                    count = min(500, text_count(desc.ptr, None))
+                    if count > 0:
+                        value = string(get_text(desc.ptr, 0, count, None))
+            if clickable or writable or label or value:
+                cid = str(len(controls) + 1)
+                if clickable or writable:
+                    controls[cid] = (token, path, item, code, label)
+                result.append({"ref": cid, "name": label, "role": role_label,
+                               "value": value, "press": clickable, "edit": writable})
+        for i, sub in children(item.ptr, 150):
+            if limited:
+                break
+            walk(sub, path + (i,))
+    walk(root, ())
+    return {"controls": result, "truncated": limited}
+
+
+def request(q):
+    global until
+    if not ready:
+        return {"error": "no_desktop"}
+    refreshed()
+    until = time.monotonic() + 5.0
+    if locked():
+        return {"error": "locked"}
+    if q["op"] == "windows":
+        return list_windows()
+    token = q.get("window")
+    if token not in windows:
+        return {"error": "closed"}
+    root, pid, title = windows[token]
+    clear_cache(root.ptr)
+    if (not states(root.ptr, 25) or process_id(root.ptr, None) != pid or
+            attr(root.ptr) != title or role(root.ptr, None) not in (23, 69)):
+        return {"error": "closed"}
+    if q["op"] == "read":
+        return inspect(root, token)
+    saved = controls.get(q.get("ref"))
+    controls.clear()
+    if not saved or token != saved[0]:
+        return {"error": "stale"}
+    _, path, original, code, label = saved
+    current = root
+    for index in path:
+        current = Ref(child_at(current.ptr, index, None))
+        if not current or role(current.ptr, None) in (16, 23, 40, 60, 69):
+            return {"error": "stale"}
+    node = current.ptr
+    if (node != original.ptr or role(node, None) != code or attr(node) != label
+            or not states(node, 8, 24, 25) or time.monotonic() > until):
+        return {"error": "stale"}
+    if q["op"] == "press" and code in (7, 43, 44, 62):
+        handler = action(node)
+        ok = handler and activate(handler[0].ptr, handler[1], None)
+    elif q["op"] == "fill" and code in (61, 79) and states(node, 7):
+        iface = Ref(get_edit(node))
+        ok = iface and set_text(iface.ptr, q.get("value", "").encode(), None)
+    else:
+        return {"error": "unsupported"}
+    return {} if ok else {"error": "action_failed"}
+
+
+windows, controls = {}, {}
+ready = False
+try:
+    lib = C.CDLL("libatspi.so.0")
+    unref = api(lib, "g_object_unref", None, P)
+    free = api(lib, "g_free", None, P)
+    iteration = api(lib, "g_main_context_iteration", I, P, I)
+    get_desktop = api(lib, "atspi_get_desktop", P, I)
+    name = api(lib, "atspi_accessible_get_name", P, P, P)
+    process_id = api(lib, "atspi_accessible_get_process_id", C.c_uint, P, P)
+    role = api(lib, "atspi_accessible_get_role", I, P, P)
+    role_name = api(lib, "atspi_accessible_get_role_name", P, P, P)
+    child_count = api(lib, "atspi_accessible_get_child_count", I, P, P)
+    child_at = api(lib, "atspi_accessible_get_child_at_index", P, P, I, P)
+    get_states = api(lib, "atspi_accessible_get_state_set", P, P)
+    contains = api(lib, "atspi_state_set_contains", I, P, I)
+    get_action = api(lib, "atspi_accessible_get_action_iface", P, P)
+    action_name = api(lib, "atspi_action_get_action_name", P, P, I, P)
+    action_count = api(lib, "atspi_action_get_n_actions", I, P, P)
+    activate = api(lib, "atspi_action_do_action", I, P, I, P)
+    get_edit = api(lib, "atspi_accessible_get_editable_text_iface", P, P)
+    set_text = api(lib, "atspi_editable_text_set_text_contents", I, P, C.c_char_p, P)
+    get_text_iface = api(lib, "atspi_accessible_get_text_iface", P, P)
+    text_count = api(lib, "atspi_text_get_character_count", I, P, P)
+    get_text = api(lib, "atspi_text_get_text", P, P, I, I, P)
+    clear_cache = api(lib, "atspi_accessible_clear_cache", None, P)
+    api(lib, "atspi_set_timeout", None, I, I)(400, 800)
+    ready = api(lib, "atspi_init", I)() == 0
+except (OSError, AttributeError):
+    pass
+
+for line in sys.stdin:
+    message = json.loads(line)
+    try:
+        reply = request(message)
+    except Exception:
+        reply = {"error": "bridge_error"}
+    reply["id"] = message["id"]
+    print(json.dumps(reply, ensure_ascii=False), flush=True)

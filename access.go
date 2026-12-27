@@ -1,0 +1,442 @@
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"sync"
+	"time"
+)
+
+const (
+	requestLifetime = 2 * time.Minute
+	idleLifetime    = 2 * time.Minute
+	operationLimit  = 8 * time.Second
+)
+
+type object = map[string]any
+
+type event struct {
+	At    int64  `json:"at"`
+	Kind  string `json:"kind"`
+	Agent string `json:"agent,omitempty"`
+	App   string `json:"app,omitempty"`
+}
+type access struct {
+	ID        string
+	Ticket    string
+	Owner     string
+	Name      string
+	Task      string
+	Requested string
+	Mode      string
+	Selection window
+	Offered   map[string]window
+	Refs      map[string]control
+	Deadline  time.Time
+	Idle      time.Time
+	Pad       pad
+	Cancel    context.CancelFunc
+	Recent    []event
+}
+type hub struct {
+	mu            sync.Mutex
+	device        sync.Mutex
+	cfg           configuration
+	path          string
+	driver        driver
+	now           func() time.Time
+	session       *access
+	paused        bool
+	logbook       []event
+	lastSeen      map[string]time.Time
+	cooldown      map[string]time.Time
+	changed       chan struct{}
+	remote        string
+	phoneHash     string
+	phoneExpires  time.Time
+	inviteHash    string
+	inviteExpires time.Time
+}
+
+func newHub(cfg configuration, path string, d driver) *hub {
+	// Wall-clock deadlines also expire during system sleep.
+	return &hub{
+		cfg: cfg, path: path, driver: d,
+		now:      func() time.Time { return time.Now().Round(0) },
+		changed:  make(chan struct{}, 1),
+		lastSeen: map[string]time.Time{}, cooldown: map[string]time.Time{},
+	}
+}
+
+// Call with the hub lock held. Never record titles, arguments, window content or keys.
+func (h *hub) log(kind, agent, app string) {
+	ev := event{h.now().UnixMilli(), kind, agent, app}
+	if s := h.session; s != nil && (kind == "read" || kind == "press" || kind == "fill" || kind == "granted" || kind == "action_failed") {
+		s.Recent = append([]event{ev}, s.Recent...)
+		if len(s.Recent) > 5 {
+			s.Recent = s.Recent[:5]
+		}
+	}
+	h.logbook = append([]event{ev}, h.logbook...)
+	if len(h.logbook) > 100 {
+		h.logbook = h.logbook[:100]
+	}
+	select {
+	case h.changed <- struct{}{}:
+	default:
+	}
+}
+func (h *hub) end(reason string) {
+	if h.session == nil {
+		return
+	}
+	s := h.session
+	if s.Cancel != nil {
+		s.Cancel()
+	}
+	h.session = nil
+	h.log(reason, s.Name, s.Selection.App)
+}
+func (h *hub) expire() {
+	t := h.now()
+	s := h.session
+	if s != nil && !t.Before(s.Deadline) {
+		h.end("expired")
+	} else if s != nil && !s.Idle.IsZero() && !t.Before(s.Idle) {
+		h.end("idle")
+	}
+	if h.inviteHash != "" && !t.Before(h.inviteExpires) {
+		h.inviteHash = ""
+	}
+	if h.phoneHash != "" && !t.Before(h.phoneExpires) {
+		h.phoneHash = ""
+		h.log("phone_revoked", "", "")
+	}
+}
+func (h *hub) tick() { h.mu.Lock(); defer h.mu.Unlock(); h.expire() }
+func (h *hub) stop(reason string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.end(reason)
+}
+func (h *hub) setPaused(v bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if v == h.paused {
+		return
+	}
+	h.paused = v
+	if v {
+		h.end("stopped")
+		h.log("paused", "", "")
+	} else {
+		h.log("resumed", "", "")
+	}
+}
+
+func matches(raw, hash string) bool {
+	return raw != "" && hash != "" && subtle.ConstantTimeCompare([]byte(digest(raw)), []byte(hash)) == 1
+}
+func (h *hub) authenticate(raw string) (credential, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, a := range h.cfg.Agents {
+		if matches(raw, a.Digest) {
+			h.lastSeen[a.ID] = h.now()
+			return a, true
+		}
+	}
+	return credential{}, false
+}
+
+func (h *hub) request(c credential, task, mode string) (object, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.expire()
+	if h.paused {
+		return nil, fault("paused")
+	}
+	if !labelOK(task, 140) || (mode != "read" && mode != "control") {
+		return nil, fault("invalid_request")
+	}
+	if c.ID != "practice" {
+		found := false
+		for _, a := range h.cfg.Agents {
+			if a.ID == c.ID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, fault("revoked")
+		}
+		if h.now().Before(h.cooldown[c.ID]) {
+			return nil, fault("please_wait")
+		}
+	}
+	if h.session != nil {
+		return nil, fault("busy")
+	}
+	if h.cfg.Preferences.ReadOnly && mode == "control" {
+		return nil, fault("read_only")
+	}
+	s := &access{
+		ID: secret(), Ticket: secret(), Owner: c.ID, Name: c.Name,
+		Task: task, Requested: mode, Deadline: h.now().Add(requestLifetime),
+		// An owner can choose the simulated window without enumerating real ones.
+		Offered: map[string]window{demoID: demoWindow},
+	}
+	h.session = s
+	h.cooldown[c.ID] = h.now().Add(5 * time.Second)
+	h.log("requested", c.Name, "")
+	return agentState(s), nil
+}
+func agentState(s *access) object {
+	state := "waiting_for_owner"
+	if s.Mode != "" {
+		state = "ready"
+	}
+	o := object{"request_id": s.ID, "state": state, "expires_at": s.Deadline.UTC().Format(time.RFC3339)}
+	if s.Mode != "" {
+		o["mode"] = s.Mode
+		o["app"] = s.Selection.App
+		o["idle_expires_at"] = s.Idle.UTC().Format(time.RFC3339)
+	}
+	return o
+}
+func (h *hub) status(owner, id string, finish bool) (object, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.expire()
+	s := h.session
+	if s == nil || s.Owner != owner || s.ID != id {
+		return object{"state": "closed"}, nil
+	}
+	if finish {
+		h.end("finished")
+		return object{"state": "closed"}, nil
+	}
+	return agentState(s), nil
+}
+
+func (h *hub) windows(ctx context.Context, ticket string) ([]window, error) {
+	h.mu.Lock()
+	h.expire()
+	s := h.session
+	if s == nil || s.Mode != "" || s.Ticket != ticket {
+		h.mu.Unlock()
+		return nil, fault("expired")
+	}
+	h.mu.Unlock()
+	if !h.device.TryLock() {
+		return nil, fault("busy")
+	}
+	defer h.device.Unlock()
+	var list []window
+	if s.Owner != "practice" {
+		ctx, cancel := context.WithTimeout(ctx, operationLimit)
+		defer cancel()
+		r, e := h.native(ctx, nativeCall{Op: "windows"})
+		if e != nil {
+			return nil, e
+		}
+		for _, w := range r.Windows {
+			w.App = short(w.App, 96)
+			w.Title = short(w.Title, 160)
+			if eligible(w) {
+				list = append(list, w)
+			}
+			if len(list) >= 80 {
+				break
+			}
+		}
+	}
+	list = append(list, demoWindow)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.expire()
+	if h.session != s || s.Mode != "" {
+		return nil, fault("expired")
+	}
+	s.Offered = map[string]window{}
+	for _, w := range list {
+		s.Offered[w.ID] = w
+	}
+	return list, nil
+}
+
+// A human must select a target we actually offered for the current ticket.
+// The approval ticket and the agent's request_id are independent capabilities.
+func (h *hub) decide(ticket, win, mode string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.expire()
+	s := h.session
+	if s == nil || s.Ticket != ticket || s.Mode != "" {
+		return fault("expired")
+	}
+	if mode == "deny" {
+		h.end("denied")
+		return nil
+	}
+	if mode != "read" && mode != "control" {
+		return fault("invalid_request")
+	}
+	if mode == "control" && (s.Requested == "read" || h.cfg.Preferences.ReadOnly) {
+		return fault("read_only")
+	}
+	target, ok := s.Offered[win]
+	if !ok {
+		return fault("unknown_window")
+	}
+	s.Selection = target
+	s.Offered = nil
+	s.Mode = mode
+	s.Deadline = h.now().Add(time.Duration(h.cfg.Preferences.Minutes) * time.Minute)
+	s.Idle = h.now().Add(idleLifetime)
+	h.log("granted", s.Name, target.App)
+	return nil
+}
+
+func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (object, error) {
+	if !h.device.TryLock() {
+		return nil, fault("busy")
+	}
+	defer h.device.Unlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.expire()
+	s := h.session
+	if s == nil || s.Owner != owner || s.ID != id {
+		return nil, fault("closed")
+	}
+	if s.Mode == "" {
+		return nil, fault("waiting_for_owner")
+	}
+	q := nativeCall{Op: op, Window: s.Selection.ID}
+	if op != "read" {
+		if s.Mode != "control" || h.cfg.Preferences.ReadOnly {
+			return nil, fault("read_only")
+		}
+		el, ok := s.Refs[ref]
+		if !ok {
+			return nil, fault("stale")
+		}
+		switch op {
+		case "press":
+			if !el.Press {
+				return nil, fault("unsupported")
+			}
+		case "fill":
+			if !el.Edit || !validText(value) {
+				return nil, fault("unsupported")
+			}
+			q.Value = value
+		default:
+			return nil, fault("unsupported")
+		}
+		q.Ref = el.Ref
+	}
+	// No replay of a mutating action or references from a previous snapshot.
+	s.Refs = nil
+	var r nativeResponse
+	var err error
+	if s.Selection.ID == demoID {
+		r, err = s.Pad.run(q)
+	} else {
+		ttl := min(operationLimit, s.Deadline.Sub(h.now()), s.Idle.Sub(h.now()))
+		if ttl <= 0 {
+			h.end("expired")
+			return nil, fault("expired")
+		}
+		ctx, cancel := context.WithTimeout(ctx, ttl)
+		s.Cancel = cancel
+		h.mu.Unlock()
+		r, err = h.native(ctx, q)
+		ctxErr := ctx.Err()
+		cancel()
+		h.mu.Lock()
+		h.expire()
+		if h.session != s {
+			return nil, fault("closed")
+		}
+		s.Cancel = nil
+		if ctxErr != nil {
+			h.end("interrupted")
+			return nil, fault("interrupted")
+		}
+	}
+	if err != nil {
+		h.log("action_failed", s.Name, s.Selection.App)
+		if err != fault("stale") && err != fault("unsupported") {
+			h.end("interrupted")
+		}
+		return nil, err
+	}
+	s.Idle = h.now().Add(idleLifetime)
+	h.log(op, s.Name, s.Selection.App)
+	if op != "read" {
+		return object{"state": "done", "refresh_required": true}, nil
+	}
+	s.Refs = map[string]control{}
+	out := make([]control, 0, min(len(r.Controls), 200))
+	for _, c := range r.Controls {
+		if len(out) == 200 {
+			r.Truncated = true
+			break
+		}
+		if c.Role == "password" || c.Role == "secure" {
+			continue
+		}
+		c.Role = short(c.Role, 48)
+		c.Name = short(c.Name, 160)
+		c.Value = short(c.Value, 500)
+		if s.Mode != "control" || c.Ref == "" {
+			c.Press = false
+			c.Edit = false
+		}
+		if c.Press || c.Edit {
+			ref := secret()[:16]
+			s.Refs[ref] = c
+			c.Ref = ref
+		} else {
+			c.Ref = ""
+		}
+		out = append(out, c)
+	}
+	return object{"controls": out, "truncated": r.Truncated, "app": s.Selection.App, "mode": s.Mode}, nil
+}
+
+func (h *hub) snapshot(phone bool) object {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.expire()
+	s := h.session
+	var current object
+	if s != nil {
+		current = object{"ticket": s.Ticket, "agent": s.Name, "task": s.Task, "requested": s.Requested, "mode": s.Mode, "app": s.Selection.App, "title": s.Selection.Title, "expires": millis(s.Deadline), "idle": millis(s.Idle), "practice": s.Owner == "practice"}
+		if phone {
+			current["recent"] = s.Recent
+		}
+		if s.Selection.ID == demoID {
+			current["pad"] = s.Pad
+		}
+	}
+	p := h.cfg.Preferences
+	o := object{"now": millis(h.now()), "preferences": p, "session": current, "paused": h.paused, "version": version}
+	if phone {
+		return o
+	}
+	agents := []object{}
+	for _, a := range h.cfg.Agents {
+		agents = append(agents, object{"id": a.ID, "name": a.Name, "added": a.Added, "seen": millis(h.lastSeen[a.ID])})
+	}
+	o["agents"] = agents
+	o["events"] = h.logbook
+	o["remote"] = h.remote
+	o["paired"] = h.phoneHash != ""
+	if h.phoneHash != "" {
+		o["phoneExpires"] = millis(h.phoneExpires)
+	}
+	return o
+}

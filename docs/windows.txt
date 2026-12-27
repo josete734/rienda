@@ -1,0 +1,15 @@
+Rienda for Windows 10 and 11 (x64)
+
+Extract this entire ZIP and open Rienda.exe as a regular user.
+Keep the Runtime folder next to Rienda.exe. The panel opens in your browser.
+Choose Try it to test permissions with a simulated window. The tray icon
+lets you return to the dashboard, stop access or quit. This beta is unsigned.
+
+Rienda para Windows 10 y 11 (x64)
+
+Extrae el ZIP completo y abre Rienda.exe con tu usuario habitual.
+Deja la carpeta Runtime junto al ejecutable. El panel se abre en el navegador.
+Pulsa Probar para ensayar con una ventana simulada. Puedes volver al panel,
+detener el acceso o salir desde la bandeja del sistema. Esta beta está sin firmar.
+
+https://github.com/josete734/rienda
