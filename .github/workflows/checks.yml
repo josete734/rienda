@@ -28,6 +28,18 @@ jobs:
           git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Provide the Go toolchain on macOS runners without Go
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          if command -v go >/dev/null; then exit 0; fi
+          test "$(uname -m)" = arm64
+          cd "$RUNNER_TEMP"
+          archive=go1.27.5.darwin-arm64.tar.gz
+          curl --fail --location --retry 3 --silent --show-error "https://go.dev/dl/$archive" -o "$archive"
+          echo "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive"
+          echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
       - name: Check the protocol and permission boundaries
         shell: bash
         run: |
@@ -43,6 +55,11 @@ jobs:
       - name: Exercise native Linux controls on a private GTK desktop
         if: runner.os == 'Linux'
         run: |
+          # The hosted image ships the AT-SPI library without the desktop bus.
+          if [[ ! -f /usr/share/dbus-1/services/org.a11y.Bus.service ]]; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install --no-install-recommends -y at-spi2-core
+          fi
           python3 -m py_compile native/linux/bridge.py tests/linux_smoke.py
           dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/linux_smoke.py
       - name: Package Linux x64 and arm64

@@ -42,16 +42,21 @@ public class NativeSmoke
     public static int Main(string[] args)
     {
         if (args.Length > 0) { Fixture(); return Environment.ExitCode; }
-        using (var child = Process.Start(Application.ExecutablePath, "window"))
+        var fixture = new ProcessStartInfo(Application.ExecutablePath, "window") {
+            UseShellExecute = false, CreateNoWindow = true
+        };
+        using (var child = Process.Start(fixture))
         {
             try
             {
-                if (!child.WaitForInputIdle(8000)) throw new Exception("No Windows Forms desktop");
+                // A console-subsystem test binary cannot use WaitForInputIdle.
+                // Wait for the actual Forms window to appear in UI Automation.
                 var adapter = new AccessibilityBridge();
                 string key = "";
-                for (int attempt = 0; attempt < 10 && key == ""; attempt++)
+                for (int attempt = 0; attempt < 30 && key == ""; attempt++)
                 {
                     Thread.Sleep(300);
+                    if (child.HasExited) throw new Exception("Fixture quit before showing its window");
                     var windows = adapter.Handle(new Map { { "op", "windows" } });
                     if (windows.ContainsKey("error") && (string)windows["error"] == "locked")
                     {
@@ -74,7 +79,8 @@ public class NativeSmoke
                 var set = new Map { { "op","fill" }, { "window",key }, { "ref",edit["ref"] }, { "value","Ready" } };
                 if (adapter.Handle(set).ContainsKey("error")) throw new Exception("Edit failed");
                 if (!Read(adapter,key).Exists(x => (string)x["value"] == "Ready")) throw new Exception("Edit not applied");
-                child.CloseMainWindow();
+                child.Refresh();
+                if (!child.CloseMainWindow()) throw new Exception("Could not close the fixture");
                 if (!child.WaitForExit(3000) || child.ExitCode != 0) throw new Exception("Native actions did not reach fixture");
                 Console.WriteLine("Windows UI Automation: window, read, invoke, edit, secure field and reference invalidation passed.");
                 return 0;
