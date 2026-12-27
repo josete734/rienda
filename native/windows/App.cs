@@ -111,7 +111,9 @@ internal sealed class RiendaHost : ApplicationContext
             string link = message["url"] as string;
             Uri uri;
             if (link != null && Uri.TryCreate(link, UriKind.Absolute, out uri) &&
-                link.StartsWith("http://127.0.0.1:47821/#open/", StringComparison.Ordinal))
+                uri.Scheme == "http" && uri.Host == "127.0.0.1" && uri.Port >= 1024 && uri.Port != 47822 &&
+                uri.UserInfo == "" && uri.AbsolutePath == "/" && uri.Query == "" &&
+                uri.Fragment.StartsWith("#open/", StringComparison.Ordinal))
             {
                 try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
                 catch (Exception) { Failure(); }
@@ -149,8 +151,8 @@ internal sealed class RiendaHost : ApplicationContext
 
     private static void Failure()
     {
-        MessageBox.Show(Local("Open the complete Rienda folder and check ports 47821 and 47822.",
-                              "Abre la carpeta completa de Rienda y comprueba los puertos 47821 y 47822."),
+        MessageBox.Show(Local("Open the complete Rienda folder and check port 47822.",
+                              "Abre la carpeta completa de Rienda y comprueba el puerto 47822."),
                         "Rienda", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 

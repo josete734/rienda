@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -52,21 +53,22 @@ func run(hosted bool) error {
 	ctx, quit := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer quit()
 	h := newHub(cfg, path, nil)
-	a := &application{h: h, adminURL: "http://127.0.0.1:" + localPort, mcpURL: "http://127.0.0.1:" + agentPort, quit: quit}
+	a := &application{h: h, mcpURL: "http://127.0.0.1:" + agentPort, quit: quit}
 	a.network = &network{app: a}
-	admin, e := net.Listen("tcp4", "127.0.0.1:"+localPort)
-	if e != nil {
-		if wakeInstance(a.adminURL) {
-			return nil
-		}
-		return errors.New("Rienda cannot open its local dashboard (port " + localPort + " is in use)")
-	}
-	defer admin.Close()
 	agent, e := net.Listen("tcp4", "127.0.0.1:"+agentPort)
 	if e != nil {
+		if wakeInstance(a.mcpURL) {
+			return nil
+		}
 		return errors.New("Rienda cannot start the local MCP listener (port " + agentPort + " is in use)")
 	}
 	defer agent.Close()
+	admin, e := listenDashboard(localPort)
+	if e != nil {
+		return fmt.Errorf("Rienda cannot open its local dashboard: %w", e)
+	}
+	defer admin.Close()
+	a.adminURL = "http://" + admin.Addr().String()
 	var host *pipeBridge
 	if hosted {
 		events := make(chan string, 8)
@@ -148,9 +150,28 @@ func run(hosted bool) error {
 	}
 }
 
-func wakeInstance(origin string) bool {
+// The MCP address is part of the client configuration. The dashboard can
+// instead use an OS-assigned port without touching another local service.
+func listenDashboard(preferred string) (net.Listener, error) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:"+preferred)
+	if err != nil {
+		return net.Listen("tcp4", "127.0.0.1:0")
+	}
+	return listener, nil
+}
+
+func wakeInstance(mcpOrigin string) bool {
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, _ := http.NewRequest("POST", origin+"/open", nil)
+	info, err := client.Head(mcpOrigin + "/.well-known/rienda")
+	if err != nil {
+		return false
+	}
+	info.Body.Close()
+	port, err := strconv.Atoi(info.Header.Get("X-Rienda-Panel-Port"))
+	if info.StatusCode != 204 || err != nil || port < 1024 || port > 65535 || strconv.Itoa(port) == agentPort {
+		return false
+	}
+	req, _ := http.NewRequest("POST", "http://127.0.0.1:"+strconv.Itoa(port)+"/open", nil)
 	req.Header.Set("X-Rienda-Open", "1")
 	res, err := client.Do(req)
 	if err != nil {

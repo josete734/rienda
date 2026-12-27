@@ -8,13 +8,16 @@ private func localizedLabel(_ en: String, _ es: String) -> String { spanish ? es
 
 // The WKWebView is a local settings surface, not a general-purpose browser.
 final class LocalNavigation: NSObject, WKNavigationDelegate {
+    private let panelPort: Int
+    init(port: Int) { self.panelPort = port }
     static func allowed(_ url: URL) -> Bool {
-        url.scheme == "http" && url.host == "127.0.0.1" && url.port == 47821 &&
+        guard let port = url.port, (1024...65535).contains(port), port != 47822 else { return false }
+        return url.scheme == "http" && url.host == "127.0.0.1" &&
         url.user == nil && url.password == nil && url.path == "/" && url.query == nil
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url, Self.allowed(url) else {
+        guard let url = action.request.url, Self.allowed(url), url.port == panelPort else {
             decisionHandler(.cancel)
             return
         }
@@ -40,7 +43,7 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
     private var core: Process?
     private var writer: PipeWriter?
     private var window: NSWindow?
-    private var navigation = LocalNavigation()
+    private var navigation: LocalNavigation?
     private var closing = false
     private let worker = DispatchQueue(label: "app.rienda.accessibility", qos: .userInitiated)
     private let bridge = AccessibilityBridge()
@@ -100,7 +103,8 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
         } else {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                if let text = message["url"] as? String, let url = URL(string: text), LocalNavigation.allowed(url) {
+                if message["op"] as? String == "open", let text = message["url"] as? String,
+                   let url = URL(string: text), LocalNavigation.allowed(url), url.fragment?.hasPrefix("open/") == true {
                     self.display(url)
                 } else if let value = message["status"] as? String {
                     self.phase = value
@@ -114,6 +118,8 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     private func display(_ url: URL) {
+        guard let port = url.port else { return }
+        navigation = LocalNavigation(port: port)
         let options = WKWebViewConfiguration()
         options.websiteDataStore = .nonPersistent()
         options.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -157,8 +163,8 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
     private func failed() {
         let error = NSAlert()
         error.messageText = localizedLabel("Rienda couldn't start", "Rienda no se ha podido iniciar")
-        error.informativeText = localizedLabel("Check that ports 47821 and 47822 are available and reopen the complete app.",
-            "Comprueba los puertos 47821 y 47822 y vuelve a abrir la aplicación completa.")
+        error.informativeText = localizedLabel("Check that port 47822 is available and reopen the complete app.",
+            "Comprueba que el puerto 47822 esté libre y vuelve a abrir la aplicación completa.")
         error.runModal()
         NSApp.terminate(nil)
     }

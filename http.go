@@ -123,6 +123,13 @@ func (a *application) handler(kind surface, origin string) http.Handler {
 			return
 		}
 		path := r.URL.Path
+		// Local second-launch discovery. No tickets, no redirects and no
+		// controller routes on the agent or private-network listener.
+		if kind == agentAPI && path == "/.well-known/rienda" && r.Method == "HEAD" && r.Header.Get("Origin") == "" {
+			header.Set("X-Rienda-Panel-Port", strings.TrimPrefix(a.adminURL, "http://127.0.0.1:"))
+			w.WriteHeader(204)
+			return
+		}
 		if kind != ownerUI && path == "/mcp" {
 			a.h.mcp(w, r, kind == companion)
 			return

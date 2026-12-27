@@ -459,3 +459,64 @@ func TestChangedOfferClosesOpenDialogs(t *testing.T) {
 		})
 	}
 }
+func TestBusyDashboardPortAndSecondLaunch(t *testing.T) {
+	// Occupy the preferred port with an unrelated service. It must never
+	// receive a launch request, a Rienda ticket or any probe.
+	occupied, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+	_, preferred, _ := net.SplitHostPort(occupied.Addr().String())
+	panel, err := listenDashboard(preferred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer panel.Close()
+	if panel.Addr().String() == occupied.Addr().String() || !strings.HasPrefix(panel.Addr().String(), "127.0.0.1:") {
+		t.Fatal("unexpected dashboard address")
+	}
+	h, _, _, _ := testHub(t)
+	shown := make(chan string, 1)
+	a := &application{h: h, adminURL: "http://" + panel.Addr().String(), focus: func(link string) { shown <- link }}
+	s := httpServer(a.handler(ownerUI, a.adminURL))
+	defer s.Close()
+	go func() { _ = s.Serve(panel) }()
+	local := httptest.NewUnstartedServer(nil)
+	a.mcpURL = "http://" + local.Listener.Addr().String()
+	local.Config.Handler = a.handler(agentAPI, a.mcpURL)
+	local.Start()
+	defer local.Close()
+	if !wakeInstance(a.mcpURL) {
+		t.Fatal("second launch failed")
+	}
+	select {
+	case link := <-shown:
+		if !strings.HasPrefix(link, a.adminURL+"/#open/") {
+			t.Fatal("panel opened on wrong origin")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("panel not shown")
+	}
+	for _, tc := range []struct {
+		surface surface
+		origin  string
+		method  string
+		browser bool
+	}{
+		{companion, "https://machine.test.ts.net:8443", "HEAD", false},
+		{ownerUI, a.adminURL, "HEAD", false},
+		{agentAPI, a.mcpURL, "HEAD", true},
+		{agentAPI, a.mcpURL, "GET", false},
+	} {
+		req := httptest.NewRequest(tc.method, tc.origin+"/.well-known/rienda", nil)
+		if tc.browser {
+			req.Header.Set("Origin", tc.origin)
+		}
+		w := httptest.NewRecorder()
+		a.handler(tc.surface, tc.origin).ServeHTTP(w, req)
+		if w.Code != 404 || w.Header().Get("X-Rienda-Panel-Port") != "" {
+			t.Fatal("panel discovery on wrong surface")
+		}
+	}
+}
