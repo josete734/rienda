@@ -24,16 +24,17 @@ jobs:
       matrix:
         os: [macos-26, macos-26-intel, windows-latest, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    env:
-      RIENDA_RUNNER_ENVIRONMENT: ${{ runner.environment }}
     steps:
       - name: Fetch test scripts and checksum the public release without credentials
         shell: bash
         env:
+          HOST_KIND: ${{ runner.environment }}
           TAG: ${{ inputs.tag }}
           MANIFEST: ${{ inputs.manifest_sha256 }}
         run: |
           set -euo pipefail
+          test "$HOST_KIND" = github-hosted
+          echo "RIENDA_RUNNER_ENVIRONMENT=$HOST_KIND" >> "$GITHUB_ENV"
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$MANIFEST" =~ ^[0-9a-f]{64}$ ]]
           git init -q
