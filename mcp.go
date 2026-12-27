@@ -115,6 +115,13 @@ func (h *hub) mcp(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
+	// Complete the bounded read before even a 401 response, including when
+	// the client requests Connection: close.
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
+	if err != nil {
+		w.WriteHeader(413)
+		return
+	}
 	cred, ok := h.authenticate(bearer(r))
 	if !ok {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="Rienda"`)
@@ -123,11 +130,6 @@ func (h *hub) mcp(w http.ResponseWriter, r *http.Request) {
 	}
 	if !jsonBody(r) {
 		w.WriteHeader(415)
-		return
-	}
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
-	if err != nil {
-		w.WriteHeader(413)
 		return
 	}
 	var req rpcRequest

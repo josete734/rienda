@@ -30,7 +30,7 @@ func post(t *testing.T, hd http.Handler, origin, path, token, body string, heade
 	w := httptest.NewRecorder()
 	hd.ServeHTTP(w, r)
 	if w.Code != want {
-		t.Fatalf("%s HTTP %d, want %d: %s", path, w.Code, want, w.Body.String())
+		t.Fatalf("%s HTTP %d, want %d", path, w.Code, want)
 	}
 	var out object
 	if w.Body.Len() > 0 && json.Unmarshal(w.Body.Bytes(), &out) != nil {
@@ -339,4 +339,42 @@ func TestPhoneRevokedDuringRequest(t *testing.T) {
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked phone got %d", response.Code)
 	}
+}
+func TestShortConnectionConsumesBodyBeforeReply(t *testing.T) {
+	h, _, _, _ := testHub(t)
+	a := application{h: h, adminURL: "http://127.0.0.1:8081", mcpURL: "http://127.0.0.1:8082"}
+	code := strings.Split(a.launch(), "#open/")[1]
+	for _, test := range []struct {
+		kind           surface
+		url, path, key string
+		want           int
+	}{
+		{ownerUI, a.adminURL, "/api/bootstrap", code, 200},
+		{ownerUI, a.adminURL, "/api/bootstrap", code, 401},
+		{ownerUI, a.adminURL, "/api/status", "bad", 401},
+		{agentAPI, a.mcpURL, "/mcp", "bad", 401},
+	} {
+		body := strings.NewReader("{}")
+		req := httptest.NewRequest(http.MethodPost, test.url+test.path, body)
+		req.Close = true
+		req.Header.Set("Authorization", "Bearer "+test.key)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		a.handler(test.kind, test.url).ServeHTTP(w, req)
+		if w.Code != test.want || body.Len() != 0 {
+			t.Errorf("%s returned %d and left %d bytes unread", test.path, w.Code, body.Len())
+		}
+	}
+}
+
+func TestBadBootstrapCannotConsumeTicket(t *testing.T) {
+	h, _, _, _ := testHub(t)
+	a := application{h: h, adminURL: "http://127.0.0.1:8081"}
+	admin := a.handler(ownerUI, a.adminURL)
+	code := strings.Split(a.launch(), "#open/")[1]
+	post(t, admin, a.adminURL, "/api/bootstrap", code, strings.Repeat(" ", 8193), nil, 413)
+	for _, bad := range []string{"{", "null", "[]", "{}{}", "{\"extra\":1}"} {
+		post(t, admin, a.adminURL, "/api/bootstrap", code, bad, nil, 400)
+	}
+	post(t, admin, a.adminURL, "/api/bootstrap", code, "{ }", nil, 200)
 }

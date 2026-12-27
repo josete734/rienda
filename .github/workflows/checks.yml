@@ -74,7 +74,11 @@ jobs:
         if: runner.os == 'Windows'
         env:
           RIENDA_TEST_WINDOWS: '1'
-        run: ./scripts/package-windows.ps1
+          RIENDA_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          ./scripts/package-windows.ps1
+          Expand-Archive -LiteralPath dist/Rienda-Windows-x64.zip -DestinationPath dist
+          python tests/release_smoke.py dist/Rienda/Runtime/rienda-core.exe
       - name: Build and verify the universal app
         if: runner.os == 'macOS'
         env:

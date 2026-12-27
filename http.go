@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
@@ -174,11 +175,25 @@ func (a *application) handler(kind surface, origin string) http.Handler {
 			w.WriteHeader(404)
 			return
 		}
+		// Read even short authentication requests before replying. Closing a
+		// socket with client bytes still in flight can reset it on Windows.
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
+		if err != nil {
+			w.WriteHeader(413)
+			return
+		}
 		if !jsonBody(r) {
 			w.WriteHeader(415)
 			return
 		}
 		action := strings.TrimPrefix(path, "/api/")
+		if action == "bootstrap" {
+			var body map[string]json.RawMessage
+			if json.Unmarshal(data, &body) != nil || body == nil || len(body) != 0 {
+				respond(w, 400, object{"error": "invalid_request"})
+				return
+			}
+		}
 		auth := a.owner
 		if kind == companion {
 			auth = a.h.phone
@@ -194,15 +209,10 @@ func (a *application) handler(kind surface, origin string) http.Handler {
 			return
 		}
 		var in input
-		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+		d := json.NewDecoder(bytes.NewReader(data))
 		d.DisallowUnknownFields()
 		if d.Decode(&in) != nil || d.Decode(&struct{}{}) != io.EOF {
 			respond(w, 400, object{"error": "invalid_request"})
-			return
-		}
-		// A browser may have been unpaired or replaced while its body was in flight.
-		if _, ok := auth(raw, false); !ok {
-			respond(w, 401, object{"error": "unauthorized"})
 			return
 		}
 		out, e := a.manage(r.Context(), action, in, kind == companion)
