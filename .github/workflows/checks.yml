@@ -45,8 +45,8 @@ jobs:
         run: |
           go version
           ./scripts/check.sh
-      - name: Check for data races
-        if: runner.os == 'Linux'
+      - name: Check for data races in the core and platform-specific packages
+        if: runner.os == 'Linux' || runner.os == 'macOS'
         run: go test -race -count=2 ./...
       - name: Exercise native Linux controls on a private GTK desktop
         if: runner.os == 'Linux'

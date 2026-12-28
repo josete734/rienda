@@ -143,6 +143,10 @@ def run(directory):
     env = dict(os.environ, XDG_CONFIG_HOME=str(root), APPDATA=str(root), HOME=str(root))
     native = sys.platform == "linux"
     core = Path(sys.argv[1]).resolve(strict=True)
+    if tag := os.environ.get("RIENDA_RELEASE_TAG"):
+        version = subprocess.check_output([core, "--version"], env=env, text=True, timeout=10).strip()
+        assert version == "Rienda " + tag.removeprefix("v"), (tag, version)
+        print("Downloaded executable matches", tag)
     fixture = None
     if native:
         assert os.environ.get("DBUS_SESSION_BUS_ADDRESS") and os.environ.get("DISPLAY")

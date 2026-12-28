@@ -24,18 +24,19 @@ jobs:
       matrix:
         os: [macos-26, macos-26-intel, windows-latest, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
+    env:
+      RIENDA_RELEASE_TAG: ${{ inputs.tag }}
     steps:
       - name: Fetch test scripts and checksum the public release without credentials
         shell: bash
         env:
           HOST_KIND: ${{ runner.environment }}
-          TAG: ${{ inputs.tag }}
           MANIFEST: ${{ inputs.manifest_sha256 }}
         run: |
           set -euo pipefail
           test "$HOST_KIND" = github-hosted
           echo "RIENDA_RUNNER_ENVIRONMENT=$HOST_KIND" >> "$GITHUB_ENV"
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RIENDA_RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$MANIFEST" =~ ^[0-9a-f]{64}$ ]]
           git init -q
           git fetch -q --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
@@ -43,7 +44,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           mkdir dist
           cd dist
-          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG"
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$RIENDA_RELEASE_TAG"
           checksum=(sha256sum)
           if [[ "$RUNNER_OS" == macOS ]]; then checksum=(shasum -a 256); fi
           download() {

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing draft release for this main commit, e.g. v0.1.0
+        description: Existing draft release tag for this main commit (vMAJOR.MINOR.PATCH)
         required: true
         type: string
 
