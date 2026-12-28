@@ -4,6 +4,8 @@
 
 Start Rienda on the computer with the window to share. Select **Connect agent**, choose the client and give it a recognizable name. Rienda shows the credential once. Use a distinct key for every client. Losing a key means revoking it and creating another.
 
+This guide covers window access. For PDFs, tests or Shortcuts while a Mac is locked, configure [Rienda Tasks](tasks.md#use-it-from-an-agent) separately.
+
 ## T3 Code
 
 1. Open **Settings → Tools → Add server** and choose **URL**.
@@ -128,7 +130,8 @@ Find `Light` in the practice window with `find_controls`. Save `revision`. If th
 | 403 | Use the exact URL displayed by Rienda, including host and port. Browser pages from other origins cannot call the API. |
 | Panel asks you to reopen | Launch Rienda again. A new dashboard replaces the previous local session. |
 | No matching window | Bring the window on screen. Check Accessibility on macOS, the app's privilege level on Windows, or AT-SPI support on Linux. Try the practice window separately. |
-| `paused` or `locked` | The owner paused Rienda, or the computer is locked. Requests work again after resuming or unlocking. |
+| `paused` | The owner needs to resume access in Rienda. A manual pause survives unlocking the screen. |
+| `locked` | Unlock the session and approve a new request. The old grant ends even if you selected **Until stopped**. |
 | `busy` | Another agent has a pending request or an active grant. Rienda handles one at a time. |
 | `stale` or `closed` | The UI changed, a reference expired or access ended. Re-read only while the same grant is active. Ask for fresh consent if it closed. |
 | Remote setup fails | Check the local Tailscale CLI, HTTPS, port 8443 and private network permissions. Local operation remains available. |

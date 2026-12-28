@@ -18,6 +18,7 @@ go vet scripts/art.go
 go test -count=1 -cover ./...
 for file in ui/*.js; do node --check "$file"; done
 node tests/strings.cjs
+node tests/docs.cjs
 
 if [ "${1:-}" = --audit ]; then
   shellcheck scripts/*.sh tests/*.sh

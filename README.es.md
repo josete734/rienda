@@ -1,14 +1,15 @@
-<h1 align="center">Deja los clics a tu agente de IA.</h1>
+<h1 align="center"><img src="assets/rienda.png" width="48" height="48" align="center" alt=""> Rienda</h1>
 
 <p align="center">
-  <strong>Con Rienda, tu agente puede usar las aplicaciones de tu ordenador.</strong><br>
-  Le dices qué necesitas y autorizas una ventana. El agente escribe, pulsa botones, se desplaza y comprueba el resultado.
+  <strong>Deja los clics a tu agente de IA.</strong><br>
+  Elige una ventana. Tu agente puede escribir, pulsar botones, desplazarse y comprobar el resultado por MCP.
 </p>
 
 <p align="center">
   <a href="#instalar"><strong>Descargar</strong></a> &nbsp;·&nbsp;
   <a href="docs/clients.es.md">Conectar un agente</a> &nbsp;·&nbsp;
   <a href="#trabajar-desde-otro-equipo">Acceso remoto</a> &nbsp;·&nbsp;
+  <a href="docs/tasks.es.md">Tareas en Mac</a> &nbsp;·&nbsp;
   <a href="README.md"><strong>English</strong></a>
 </p>
 
@@ -30,7 +31,7 @@ Elige una ventana y concede **Solo lectura** o **Leer y controlar**. El agente t
 
 | Sistema | Descarga | Primer inicio |
 | --- | --- | --- |
-| macOS 14 o superior | [DMG universal para Apple Silicon e Intel](https://github.com/josete734/rienda/releases/latest/download/Rienda-macOS-universal.dmg) | Arrastra Rienda a Aplicaciones y ábrela. Puedes volver al panel desde la barra de menús. |
+| macOS 14 o superior | [DMG universal para Apple Silicon e Intel](https://github.com/josete734/rienda/releases/latest/download/Rienda-macOS-universal.dmg) | Con firma de desarrollador y notarización de Apple. Arrastra Rienda a Aplicaciones y ábrela desde allí. |
 | Windows 10 y 11 de 64 bits | [ZIP para x64](https://github.com/josete734/rienda/releases/latest/download/Rienda-Windows-x64.zip) | Extrae la carpeta completa y abre `Rienda.exe`. Conserva `Runtime` junto al ejecutable. Esta beta de Windows está sin firmar. |
 | Debian y Ubuntu | [DEB x64](https://github.com/josete734/rienda/releases/latest/download/Rienda-Linux-amd64.deb) · [DEB ARM64](https://github.com/josete734/rienda/releases/latest/download/Rienda-Linux-arm64.deb) | Instala el paquete y abre Rienda desde el menú de aplicaciones. |
 | Otras distribuciones | [Archivo x64](https://github.com/josete734/rienda/releases/latest/download/Rienda-Linux-amd64.tar.gz) · [Archivo ARM64](https://github.com/josete734/rienda/releases/latest/download/Rienda-Linux-arm64.tar.gz) | Descomprime y ejecuta `./rienda` desde la carpeta extraída en tu sesión gráfica. |
@@ -68,7 +69,13 @@ Abre Rienda donde tienes las aplicaciones y conecta el agente del otro ordenador
 - **Vinculación del móvil.** Dura 8 horas por defecto. Marca **Hasta desvincular** antes de generar el QR para mantenerla. Cerrar la pestaña conserva el vínculo. Las solicitudes y los QR sin usar caducan en 2 minutos.
 - **Bloqueo del equipo.** En macOS y Windows corta el acceso a la ventana y la vinculación sin límite. Salir de Rienda también cierra ambos. En Linux la detección de bloqueo depende del escritorio. Detén el acceso antes de ausentarte.
 
-**¿Te vas y quieres dejar algo en marcha?** Desde la versión 0.4.0, abre **Tareas en segundo plano** en el menú de Rienda para Mac. [Rienda Tasks](docs/tasks.es.md) genera informes PDF, ejecuta las pruebas de Rienda y admite Atajos que autorices. La cola tiene su propia pausa y sigue trabajando con la pantalla bloqueada mientras el Mac esté despierto y la sesión iniciada.
+### Dejar tareas en el Mac bloqueado
+
+Abre **Rienda → Tareas en segundo plano** en la barra de menús. [Conecta el servidor MCP de Rienda Tasks](docs/tasks.es.md#usarlo-desde-un-agente) para crear informes PDF, ejecutar las pruebas de Rienda o lanzar Atajos autorizados. Prueba con este encargo.
+
+> Convierte mis notas en un PDF, dame el identificador y enséñame la vista previa cuando termine.
+
+La cola sigue trabajando con la pantalla bloqueada mientras el Mac esté despierto y la sesión iniciada. **Pausar todo** cancela los encargos. Para trabajar en una ventana, desbloquea el equipo y vuelve a autorizarla.
 
 ## Compatibilidad
 

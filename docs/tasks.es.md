@@ -37,7 +37,26 @@ Sustituye `ID` por el identificador completo. Espera al estado `done` antes de r
 
 ## Usarlo desde un agente
 
-Configura un servidor MCP de tipo stdio con la ruta absoluta de `/Applications/Rienda.app/Contents/Helpers/rienda-tasks` y el argumento `--stdio`. Desde otro ordenador con SSH ya configurado, usa esta entrada en el cliente. Comprueba primero la identidad del host en tu terminal.
+Añade `rienda_tasks` como servidor **stdio** en tu cliente MCP. Puedes mantener el servidor de ventanas `rienda` en la misma configuración. Elige una de estas dos opciones y conserva las demás entradas de `mcpServers`.
+
+### En el propio Mac
+
+La app incluye el ejecutable. Usa su ruta completa y el argumento `--stdio`.
+
+```json
+{
+  "mcpServers": {
+    "rienda_tasks": {
+      "command": "/Applications/Rienda.app/Contents/Helpers/rienda-tasks",
+      "args": ["--stdio"]
+    }
+  }
+}
+```
+
+### Desde otro equipo
+
+Comprueba primero la identidad del Mac en tu terminal y que puedes entrar por SSH sin una solicitud interactiva. Sustituye `mini` por el alias del Mac de destino.
 
 ```json
 {
@@ -49,6 +68,8 @@ Configura un servidor MCP de tipo stdio con la ruta absoluta de `/Applications/R
   }
 }
 ```
+
+### Comprobar la conexión
 
 Prueba con «Usa rienda_tasks para ejecutar checks en el mini. Dame el identificador y comprueba el resultado». El agente dispone de `list_tasks`, `start_task`, `list_jobs`, `job_status`, `cancel_job` y `job_preview`. La vista previa muestra el PDF generado, sin capturar el escritorio.
 

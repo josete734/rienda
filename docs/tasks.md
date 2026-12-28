@@ -37,7 +37,26 @@ Replace `ID` with the full identifier. Wait for `done` before downloading the fi
 
 ## Use it from an agent
 
-Configure a stdio MCP server with the absolute path to `/Applications/Rienda.app/Contents/Helpers/rienda-tasks` and the argument `--stdio`. If you already have SSH access from another machine, verify the host identity in your terminal first and then use this client configuration.
+Add `rienda_tasks` as a **stdio** server in your MCP client. You can keep the `rienda` window server alongside it. Choose one of the following options and keep your other `mcpServers` entries.
+
+### On the same Mac
+
+The app includes the executable. Use the full path and the `--stdio` argument.
+
+```json
+{
+  "mcpServers": {
+    "rienda_tasks": {
+      "command": "/Applications/Rienda.app/Contents/Helpers/rienda-tasks",
+      "args": ["--stdio"]
+    }
+  }
+}
+```
+
+### From another computer
+
+First verify the host identity in your terminal and check that you can sign in over SSH without an interactive prompt. Replace `mini` with the target Mac’s SSH alias.
 
 ```json
 {
@@ -49,6 +68,8 @@ Configure a stdio MCP server with the absolute path to `/Applications/Rienda.app
   }
 }
 ```
+
+### Check the connection
 
 Try “Use rienda_tasks to run checks on the mini. Give me the ID and check the result.” The agent can call `list_tasks`, `start_task`, `list_jobs`, `job_status`, `cancel_job` and `job_preview`. A preview shows the generated report. The tool has no desktop capture capability.
 

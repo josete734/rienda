@@ -1,14 +1,15 @@
-<h1 align="center">Let your AI agent do the clicking.</h1>
+<h1 align="center"><img src="assets/rienda.png" width="48" height="48" align="center" alt=""> Rienda</h1>
 
 <p align="center">
-  <strong>Rienda gives your agent access to the desktop app you choose.</strong><br>
-  Tell it what to do. Approve one window. It can type, click, scroll and check the result.
+  <strong>Let your AI agent do the clicking.</strong><br>
+  Choose a window. Your agent can type, click, scroll and check the result over MCP.
 </p>
 
 <p align="center">
   <a href="#install"><strong>Download</strong></a> &nbsp;·&nbsp;
   <a href="docs/clients.md">Connect an agent</a> &nbsp;·&nbsp;
   <a href="#work-from-another-computer">Remote access</a> &nbsp;·&nbsp;
+  <a href="docs/tasks.md">Mac tasks</a> &nbsp;·&nbsp;
   <a href="README.es.md"><strong>Español</strong></a>
 </p>
 
@@ -30,7 +31,7 @@ You choose the window and grant **Read only** or **Read and control**. During th
 
 | System | Download | Open |
 | --- | --- | --- |
-| macOS 14+ · Apple silicon and Intel | [Universal DMG](https://github.com/josete734/rienda/releases/latest/download/Rienda-macOS-universal.dmg) | Drag Rienda to Applications. Use the menu bar to reopen the panel. |
+| macOS 14+ · Apple silicon and Intel | [Universal DMG](https://github.com/josete734/rienda/releases/latest/download/Rienda-macOS-universal.dmg) | Developer ID signed and notarized by Apple. Drag Rienda to Applications and open it there. |
 | Windows 10/11 · x64 | [Portable ZIP](https://github.com/josete734/rienda/releases/latest/download/Rienda-Windows-x64.zip) | Extract the whole folder and open `Rienda.exe`. Keep `Runtime` next to it. This beta is unsigned. |
 | Debian / Ubuntu · x64 or ARM64 | [x64 DEB](https://github.com/josete734/rienda/releases/latest/download/Rienda-Linux-amd64.deb) · [ARM64 DEB](https://github.com/josete734/rienda/releases/latest/download/Rienda-Linux-arm64.deb) | Install the package and launch Rienda from the applications menu. |
 | Other Linux desktops | [x64 archive](https://github.com/josete734/rienda/releases/latest/download/Rienda-Linux-amd64.tar.gz) · [ARM64 archive](https://github.com/josete734/rienda/releases/latest/download/Rienda-Linux-arm64.tar.gz) | Extract the archive and run `./rienda` inside the extracted folder in a graphical session. |
@@ -68,7 +69,13 @@ Run Rienda where your apps are open. Connect an agent on your other computer ove
 - **Phone pairing** lasts 8 hours by default. Choose **Until unpaired** before creating the QR code to keep the pairing. Closing the tab leaves it paired. Requests and unused QR codes expire after 2 minutes.
 - **Locking the host** on macOS or Windows ends window access and open-ended pairing. Quitting Rienda clears both. On Linux, lock detection depends on the desktop. Stop access manually before leaving.
 
-**Leaving your Mac locked?** Open **Background tasks** in the Rienda menu on Mac (Rienda 0.4.0 or later). [Rienda Tasks](docs/tasks.md) generates PDFs, runs Rienda’s tests and supports Shortcuts you approve. The queue has its own pause control and keeps working while your Mac is awake and signed in.
+### Leave a job running on a locked Mac
+
+Open **Rienda → Background tasks** in the menu bar. [Connect the Rienda Tasks MCP server](docs/tasks.md#use-it-from-an-agent) to create PDFs, run Rienda’s tests or start approved Shortcuts. Try this request.
+
+> Turn my notes into a PDF, give me the job ID and show me the preview when it’s done.
+
+The queue keeps working while the screen is locked, as long as the Mac stays awake and signed in. **Pause all** cancels the jobs. To work in a window, unlock the computer and approve it again.
 
 ## What works
 

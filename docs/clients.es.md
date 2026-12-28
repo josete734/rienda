@@ -4,6 +4,8 @@
 
 Abre Rienda en el equipo que tiene la ventana que quieres compartir. Pulsa **Conectar agente**, elige el cliente y dale un nombre que reconozcas. Rienda muestra la clave una sola vez. Usa una distinta para cada cliente. Si la pierdes, revócala y crea otra.
 
+Esta guía explica cómo trabajar en una ventana. Para crear PDF, ejecutar pruebas o lanzar Atajos con la pantalla del Mac bloqueada, configura [Rienda Tasks](tasks.es.md#usarlo-desde-un-agente) por separado.
+
 ## T3 Code
 
 1. Abre **Ajustes → Herramientas → Añadir servidor** y elige **URL**.
@@ -128,7 +130,8 @@ Busca `Light` con `find_controls` en la ventana de prueba. Guarda `revision`. Si
 | 403 | Usa la dirección exacta que muestra Rienda, con su equipo y su puerto. Las páginas de otros orígenes no pueden llamar a la API. |
 | El panel pide volver a abrir Rienda | Abre Rienda otra vez. Cada panel nuevo sustituye al anterior. |
 | No aparece la ventana | Ponla a la vista. Revisa Accesibilidad en macOS, los privilegios de la aplicación en Windows o la compatibilidad con AT-SPI en Linux. Prueba también con la ventana de prueba. |
-| `paused` o `locked` | Rienda está en pausa o el equipo está bloqueado. Las solicitudes vuelven a funcionar al reanudar o desbloquear. |
+| `paused` | El propietario tiene que reanudar el acceso en Rienda. Desbloquear la pantalla conserva la pausa manual. |
+| `locked` | Desbloquea la sesión y autoriza una solicitud nueva. El permiso anterior queda cancelado incluso si elegiste **Hasta que lo detengas**. |
 | `busy` | Otro agente tiene una solicitud pendiente o un acceso activo. Rienda atiende uno cada vez. |
 | `stale` o `closed` | La interfaz ha cambiado, la referencia ha caducado o el acceso ha terminado. Vuelve a leer solo si el permiso sigue activo. Si se ha cerrado, solicita otro. |
 | Falla el acceso remoto | Comprueba la herramienta de línea de comandos de Tailscale, HTTPS, el puerto 8443 y los permisos de la red privada. El acceso local sigue disponible. |

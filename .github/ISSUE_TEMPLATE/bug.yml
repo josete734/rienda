@@ -13,7 +13,7 @@ body:
     attributes:
       label: Rienda version · Versión de Rienda
       description: Shown at the bottom of Settings · Aparece al final de Ajustes
-      placeholder: 0.1.3
+      placeholder: 0.4.0
     validations:
       required: true
   - type: input
@@ -24,6 +24,17 @@ body:
       placeholder: macOS 15.2, Windows 11, Ubuntu 24.04 GNOME Wayland
     validations:
       required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: What were you using? · ¿Qué estabas usando?
+      options:
+        - Desktop window · Ventana del escritorio
+        - Screenshots · Capturas
+        - Rienda Tasks (macOS)
+        - Remote access or phone · Acceso remoto o móvil
+        - Installation or update · Instalación o actualización
+        - Other · Otro
   - type: input
     id: client
     attributes:
