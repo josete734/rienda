@@ -7,6 +7,8 @@ const phone = location.pathname === "/phone";
 const storage = () => phone ? localStorage : sessionStorage;
 const sessionKey = phone ? "rienda-phone-v1" : "rienda-owner-v1";
 const paths = {
+  examples: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 5h10M7 13h6",
+  photo: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm-2 11 5-5 5 5 4-4 6 6M16 9h.01",
   home: "M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2Z",
   agents:
     "M10 6V4a2 2 0 0 1 4 0v2M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Zm4 5v3m6-3v3M1 12v3m22-3v3",
@@ -99,7 +101,7 @@ const field = (label, body, note = "") =>
     note ? `<small>${t(note)}</small>` : ""
   }</label>`;
 // The simulation must never look like a real agent sharing a real window.
-const liveLabel = (s) => s.practice ? "practiceLabel" : s.pad ? "closeTest" : "active";
+const liveLabel = (s) => s.capture ? "imageAccess" : s.practice ? "practiceLabel" : s.pad ? "closeTest" : "active";
 const status = (label, cls = "") => `<span class="badge ${cls}"><i></i>${t(label)}</span>`;
 const row = (art, label, note, action, cls = "") =>
   `<div class="row ${cls}"><div class="row-label"><span class="row-symbol">${
@@ -141,7 +143,7 @@ function shell() {
     }
     </main>`;
   }
-  const tabs = ["home", "agents", "network", "activity", "settings"];
+  const tabs = ["home", "examples", "agents", "network", "activity", "settings"];
   const count = state.agents.length;
   const nav = tabs.map((id) =>
     `<button type="button" data-action="nav-${id}" ${view === id ? 'aria-current="page"' : ""}>
@@ -172,20 +174,20 @@ function shell() {
       ${iconBtn("help", "help", "help")}${
     btn("pause", state.paused ? "resume" : "pause", state.paused ? "play" : "pause", "outline small")
   }</div></header>
-     ${banner}${({ home, agents, network, activity, settings })[view]()}
+     ${banner}${({ home, examples, agents, network, activity, settings })[view]()}
     </div></main>
    </div>`;
 }
 
 function home() {
-  if (state.session) return sessionHero(state.session) + permissions();
+  if (state.session) return sessionHero(state.session) + (state.session.mode ? recent(state.session) : permissions());
   const linked = state.agents.length > 0, paused = state.paused;
   const title = paused ? "pauseTitle" : linked ? "readyTitle" : "idleTitle";
   const subtitle = paused ? "pauseText" : linked ? "readyIntro" : "idleIntro";
   const actions = paused ? btn("pause", "resume", "play", "dark") : btn(
-    linked ? "nav-agents" : "add",
-    linked ? "agents" : "introPair",
-    linked ? "agents" : "plus",
+    linked ? "nav-examples" : "add",
+    linked ? "examples" : "introPair",
+    linked ? "examples" : "plus",
     "dark",
   ) + btn("practice", "practice", "play", "quiet");
   return `<section class="hero ${paused ? "muted-art" : ""}"><div class="hero-content">${
@@ -199,7 +201,7 @@ function recent(s) {
   if (!s.mode) return "";
   const rows = (s.recent || []).map((e) =>
     row(
-      ({ read: "eye", press: "cursor", fill: "cursor", granted: "check" })[e.kind] || "activity",
+      ({ screenshot: "photo", images_enabled: "photo", read: "eye", press: "cursor", fill: "cursor", granted: "check" })[e.kind] || "activity",
       esc(eventNames[e.kind]?.[lang] || e.kind),
       "",
       `<time>${time(e.at)}</time>`,
@@ -213,6 +215,8 @@ function sessionHero(s) {
   const task = s.practice ? t(s.requested === "read" ? "practiceRead" : "practiceTask") : esc(s.task);
   const title = !s.mode
     ? esc(s.practice ? text("practiceLabel") : s.agent)
+    : s.mode === "visual"
+    ? t(s.still ? "singlePhoto" : "livePhoto")
     : s.pad
     ? t(s.pad.on ? "lightOn" : "lightOff")
     : esc(s.app);
@@ -220,12 +224,12 @@ function sessionHero(s) {
     ? task
     : s.practice
     ? t(s.mode === "read" ? "practiceOnly" : "practiceDone")
-    : `<strong>${esc(s.agent)}</strong> · ${t(s.mode)}<br>${task}`;
+    : `<strong>${esc(s.agent)}</strong> · ${t(s.mode)}<br>${task}${s.capture ? "<br>" + t("shotCount", s.shots) : ""}`;
   const actions = !s.mode
     ? btn("review", "review", "eye", "dark") + btn("decline", "decline", "", "outline")
     : btn("stop", s.practice ? "endPractice" : "stop", "stop", "danger") +
       (s.practice && s.mode === "control" ? btn("try", "switchLight", "bulb", "quiet") : "");
-  const art = s.pad ? `<div class="lamp ${s.pad.on ? "lit" : ""}">${icon("bulb", 57)}</div>` : cord;
+  const art = s.mode === "visual" ? `<div class="viewfinder">${icon("photo",58)}<b>${s.shots}</b></div>` : s.pad ? `<div class="lamp ${s.pad.on ? "lit" : ""}">${icon("bulb", 57)}</div>` : cord;
   return `<section class="hero session"><div class="hero-content">${
     status(!s.mode ? "pending" : liveLabel(s), !s.mode ? "waiting" : "live")
   }
@@ -263,6 +267,25 @@ function permissions() {
         mobile,
       ),
   );
+}
+
+const recipes = [
+  ["photo", "chartTitle", "chartPrompt", "visual"],
+  ["eye", "compareTitle", "comparePrompt", "visual"],
+  ["bulb", "lightTitle", "lightPrompt", "control"],
+  ["activity", "sumTitle", "sumPrompt", "read"],
+  ["cursor", "draftTitle", "draftPrompt", "control"],
+  ["desktop", "guideTitle", "guidePrompt", "read"],
+];
+function examples() {
+  const links = recipes.map(([art, title, prompt, mode], index) =>
+    `<article class="recipe"><div class="recipe-art">${icon(art,20)}</div>
+       <div><h2>${t(title)}</h2><p>${t(prompt)}</p><small>${t(mode)}</small></div>
+       ${iconBtn("recipe-" + index, "copyPrompt", "copy")}</article>`
+  ).join("");
+  return `<div class="page-description"><p>${t("ideasIntro")}</p></div>
+    <div class="recipes">${links}</div>
+    <p class="footnote">${icon("shield",15)}<span>${t("promptEnd")}</span></p>`;
 }
 
 function agents() {
@@ -351,6 +374,8 @@ function activity() {
         events.map((e) => {
           const label = esc(eventNames[e.kind]?.[lang] || e.kind);
           const id = ({
+            screenshot: "photo",
+            images_enabled: "photo",
             read: "eye",
             press: "cursor",
             fill: "cursor",
@@ -445,6 +470,7 @@ function dismiss(force = false) {
   invitation = null;
   setup = null;
   confirmation = null;
+  clearPreview();
   dialogTicket = "";
   dialogKind = "";
   offered = [];
@@ -489,6 +515,7 @@ function agentSuggestion(client) {
   return name;
 }
 function showAdd() {
+  if (state.session?.capture === "screen") return toast(text("stopBeforeSecrets"), true);
   const clients = ["T3 Code", "Codex", "Claude Code", "other"];
   const clientSelect = `<select id="client">${
     clients.map((v) => `<option value="${attr(v)}">${v === "other" ? t("other") : esc(v)}</option>`)
@@ -633,6 +660,7 @@ function requestCard(s) {
 }
 // Stays open until dismissed, so nobody misses that an agent was left waiting.
 function showMissed(s) {
+  clearPreview();
   modal(
     "missed",
     frame(t("missed"), requestCard(s) + `<p>${t("missedBody")}</p>`, btn("close", "close", "", "dark")),
@@ -647,6 +675,7 @@ function showReview(restart = true, problem = "") {
     dialogTicket = s.ticket;
     selectedMode = pref().readOnly ? "read" : s.requested;
   }
+  if (s.requested === "visual") return visualReview(s);
   let content = requestCard(s);
   if (s.practice) content += `<p class="notice">${icon("shield")}${t("practiceSafe")}</p>`;
   else if (problem) {
@@ -658,6 +687,12 @@ function showReview(restart = true, problem = "") {
     content += `<div class="practice-option">${
       btn("practice-window", "practiceTarget", "bulb", "outline small")
     }</div>`;
+  }
+  if (s.wantsImages) {
+    const canShare = !phone && selected && (selected === "rienda:practice" || state.platform !== "Linux");
+    content += canShare
+      ? `<label class="image-choice"><input type="checkbox" id="allowImages"><span><strong>${t("windowImages")}</strong><small>${t("pixelsNotice")}</small></span></label>`
+      : `<p class="hint">${t(!selected && !phone ? "asksImages" : "imagesSeparate")}</p>`;
   }
   let approval = s.practice
     ? btn("allow-practice", "allowDemo", "check", "dark")
@@ -708,6 +743,7 @@ function clearAuth() {
   } catch {}
 }
 function unauthorized() {
+  stopMedia();
   ended = true;
   clearAuth();
   dismiss(true);
@@ -745,6 +781,7 @@ function render(force = false) {
   document.documentElement.lang = lang ? "en" : "es";
   document.documentElement.dataset.theme = p.theme;
   const s = state.session;
+  void syncStream(s);
   document.title = !s
     ? "Rienda"
     : s.practice
@@ -804,6 +841,8 @@ async function refresh(force = false) {
       unauthorized();
       return;
     }
+    stopMedia(true);
+    if (preview) dismiss(true);
     if (!lost) {
       lost = true;
       message.textContent = text("disconnected");
@@ -876,7 +915,7 @@ async function approve(practice) {
     if (windows.length !== 1 || windows[0].id !== "rienda:practice" || ticket !== dialogTicket) return;
     selected = windows[0].id;
   }
-  await api("decide", { ticket, window: selected, mode: selectedMode });
+  await api("decide", { ticket, window: selected, mode: selectedMode, screenshots: !!sheet.querySelector("#allowImages")?.checked });
   dismiss(true);
   view = "home";
   if (practice) await api("try");
@@ -888,6 +927,11 @@ function navigate(id) {
 }
 async function act(button) {
   const action = button.dataset.action;
+  if (action.startsWith("recipe-")) {
+    const [, title, key] = recipes[Number(action.slice(7))];
+    if (title) await clipboard(text(key) + " " + text("promptEnd"));
+    return;
+  }
   if (action.startsWith("nav-")) {
     navigate(action.slice(4));
     return;
@@ -1001,6 +1045,21 @@ async function act(button) {
     case "permission":
       await api("permission");
       break;
+    case "pick-screen":
+      return pickScreen();
+    case "choose-source":
+      return chooseSource(+button.dataset.index);
+    case "retake":
+      clearPreview();
+      return showReview(false);
+    case "freeze":
+    case "stream":
+      preview.live = action === "stream";
+      showReview(false);
+      focusOn(sheet.querySelector('[data-action="' + action + '"]'));
+      return;
+    case "share-image":
+      return shareImage();
     case "review":
       showReview();
       break;
@@ -1042,6 +1101,7 @@ async function act(button) {
       );
       break;
     case "invite":
+      if (state.session?.capture === "screen") return toast(text("stopBeforeSecrets"), true);
       invitation = { ...await api("invite"), expires: now() + 120000 };
       showInvite();
       break;
@@ -1123,6 +1183,7 @@ document.addEventListener("submit", (event) => {
 });
 document.addEventListener("change", (event) => {
   const el = event.target;
+  if (el.id === "imageFile" && el.files.length) void runAction(null, () => loadPicture(el.files[0]));
   if (el.id === "language") void runAction(null, () => updatePrefs({ language: el.value }));
   if (el.id === "client") {
     const name = document.querySelector("#agentName");
@@ -1176,7 +1237,7 @@ async function start() {
   async function poll() {
     if (ended) return;
     if (!running) await refresh();
-    setTimeout(poll, document.hidden ? 3000 : 1100);
+    setTimeout(poll, stream?.granted ? 350 : document.hidden ? 3000 : 1100);
   }
   setTimeout(poll, 1100);
   setInterval(updateTimers, 500);

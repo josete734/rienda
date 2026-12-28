@@ -63,9 +63,16 @@ func main() {
 		fmt.Println("Rienda", version)
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "--stdio" {
+		if err := stdio(os.Stdin, os.Stdout, os.Getenv("RIENDA_TOKEN")); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	hosted := len(os.Args) == 2 && os.Args[1] == "--desktop"
 	if len(os.Args) > 1 && !hosted {
-		fmt.Fprintln(os.Stderr, say("Usage:", "Uso:"), "rienda [--version]")
+		fmt.Fprintln(os.Stderr, say("Usage:", "Uso:"), "rienda [--version | --stdio]")
 		os.Exit(2)
 	}
 	if err := run(hosted); err != nil {
@@ -188,6 +195,9 @@ func (h *hub) hostStatus() nativeCall {
 		state = "paused"
 	} else if s != nil && s.Owner != "practice" {
 		state = s.Mode
+		if s.Capture.Kind != "" && s.Mode != "visual" {
+			state += "_images"
+		}
 		if state == "" {
 			state = "pending"
 		}

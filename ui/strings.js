@@ -1,6 +1,43 @@
 "use strict";
 
 const words = {
+  stopBeforeSecrets: ["Detén la captura de pantalla antes de mostrar claves o códigos QR.", "Stop sharing your screen before displaying keys or QR codes."],
+  examples: ["Ejemplos", "Examples"],
+  ideasIntro: ["Copia una tarea y pégala en tu agente. Cada ejemplo incluye una indicación para cerrar el acceso.", "Copy a task into your agent. Every example includes a reminder to end access."],
+  copyPrompt: ["Copiar tarea", "Copy task"],
+  chartTitle: ["Interpretar un gráfico", "Explain a chart"],
+  chartPrompt: ["Usa Rienda en modo visual. Haz una captura del gráfico que compartiré, identifica el mayor cambio y dime qué cifras lo explican. Si algo no se lee, pide un recorte.", "Use Rienda in visual mode. Take a screenshot of the chart I share, identify the largest change and explain it with numbers. Request a crop if labels are hard to read."],
+  compareTitle: ["Revisar una interfaz", "Review an interface"],
+  comparePrompt: ["Usa Rienda en modo visual. Revisa la primera captura y espera a que yo cambie el tamaño de la ventana. Si he permitido capturas en directo, compara otra y señala qué se corta.", "Use Rienda in visual mode. Inspect one screenshot and wait for me to resize the window. If I enabled live screenshots, compare a second one and flag anything clipped."],
+  lightTitle: ["Probar el control con la luz", "Test control with the light"],
+  lightPrompt: ["Pide control con capturas en Rienda. En la ventana de prueba busca Light y enciéndela si está apagada. Verifica el cambio y, si lo he permitido, enséñame la captura.", "Request control with screenshots in Rienda. In the practice window, find Light and turn it on if off. Verify the change and show me a screenshot if allowed."],
+  sumTitle: ["Sumar una lista", "Total a list"],
+  sumPrompt: ["Pide solo lectura en Rienda. Lee la lista de compra que elija, suma los precios y avisa si faltan importes o si el texto está cortado.", "Request read-only access in Rienda. Read the shopping list I select, total the prices and flag missing amounts or truncated text."],
+  draftTitle: ["Corregir un título", "Fix a title"],
+  draftPrompt: ["Pide control en Rienda. Busca el campo Título y corrige solo la ortografía si hay una única coincidencia inequívoca. Vuelve a leer el resultado. No envíes el formulario.", "Request control in Rienda. Find the Title field and fix only the spelling if there is one clear match. Read back the result. Do not submit the form."],
+  guideTitle: ["Encontrar una opción", "Find a setting"],
+  guidePrompt: ["Usa Rienda en modo lectura para buscar los controles de exportación en la ventana que elija. Indícame dónde están sin pulsarlos.", "Use Rienda in read-only mode to find the export controls in the window I choose. Tell me where they are without pressing them."],
+  promptEnd: ["Espera mi permiso, respeta el acceso concedido y llama a end_access al terminar.", "Wait for my approval, respect the granted permissions and call end_access when done."],
+  visual: ["Solo imágenes", "Images only"],
+  imageAccess: ["Compartir imágenes", "Share images"],
+  displayNumber: ["Pantalla {0}", "Display {0}"],
+  reviewImage: ["Vista previa de la captura", "Screenshot preview"],
+  desktopOnly: ["Revisa las imágenes en el ordenador. Desde aquí puedes rechazar la solicitud o detener el acceso.", "Review images on the computer. You can decline the request or stop sharing here."],
+  retake: ["Cambiar", "Change"],
+  singlePhoto: ["Una imagen", "One image"],
+  livePhoto: ["Capturas en directo", "Live screenshots"],
+  visualDesc: ["Elige una pantalla o ventana. Podrás revisar la imagen antes de compartirla. El agente no podrá pulsar ni escribir.", "Pick a display or window. Review the image before sharing. The agent cannot click or type."],
+  chooseScreen: ["Elegir fuente", "Choose source"],
+  pastePhoto: ["Pega una captura o elige una imagen", "Paste a screenshot or choose an image"],
+  stillWarning: ["El agente solo verá esta imagen. Revisa si aparecen datos privados antes de compartirla.", "The agent can only see this image. Check it for private information before sharing."],
+  liveWarning: ["El agente podrá pedir nuevas capturas de todo lo que aparezca en la fuente elegida, incluidos avisos y datos privados.", "The agent can take fresh screenshots of everything that appears in the selected source, including alerts and private data."],
+  allowLive: ["Permitir en directo", "Allow live access"],
+  shareImage: ["Compartir imagen", "Share image"],
+  windowImages: ["Permitir capturas de esta ventana", "Allow screenshots of this window"],
+  asksImages: ["También solicita capturas. Podrás permitirlas al elegir la ventana.", "Also requests screenshots. You can allow them after choosing a window."],
+  pixelsNotice: ["Las imágenes pueden incluir datos privados. En Mac se necesita permiso de grabación de pantalla.", "Images may reveal private data. Mac requires Screen Recording permission."],
+  imagesSeparate: ["Esta aprobación no incluye imágenes. Solicita el modo visual desde el ordenador para compartirlas.", "This approval excludes images. Request visual mode on the computer to share them."],
+  shotCount: ["Capturas entregadas al agente · {0}", "Screenshots sent to the agent · {0}"],
   home: ["Inicio", "Home"],
   agents: ["Agentes", "Agents"],
   network: ["Acceso remoto", "Remote access"],
@@ -8,8 +45,8 @@ const words = {
   settings: ["Ajustes", "Settings"],
   help: ["Cómo funciona", "How it works"],
   helpLong: [
-    "Rienda conecta tu agente con una ventana. Cada tarea necesita tu permiso.",
-    "Rienda connects your agent to a window. Each task needs your permission.",
+    "Rienda conecta tu agente con una ventana o una imagen. Cada tarea necesita tu permiso.",
+    "Rienda connects your agent to a window or an image. Each task needs your permission.",
   ],
   helpOne: ["Conecta tu agente", "Connect your agent"],
   helpOneBody: [
@@ -35,8 +72,8 @@ const words = {
   pending: ["Solicitud pendiente", "Request pending"],
   idleTitle: ["Tú tienes el control.", "You’re in control."],
   idleIntro: [
-    "Conecta un agente y elige qué ventana puede usar y durante cuánto tiempo.",
-    "Connect an agent, then choose which window it can use and for how long.",
+    "Elige qué puede ver tu agente, qué ventana puede usar y durante cuánto tiempo.",
+    "Choose what your agent can see, which window it can use and for how long.",
   ],
   readyTitle: ["Todo en privado.", "Your desktop is private."],
   readyIntro: [
@@ -86,8 +123,8 @@ const words = {
   ],
   readOnly: ["Solo lectura", "Read only"],
   readNote: [
-    "Impide que los agentes pulsen botones o editen texto.",
-    "Prevents agents from pressing buttons or editing text.",
+    "Impide que los agentes pulsen botones, desplacen contenido o editen texto.",
+    "Prevents agents from pressing buttons, scrolling or editing text.",
   ],
   phone: ["Aprobar desde el móvil", "Approve from your phone"],
   phoneHint: ["Revisa las solicitudes estés donde estés.", "Review requests wherever you are."],
@@ -113,8 +150,8 @@ const words = {
     "Can read the accessible text and controls in this window.",
   ],
   controlDesc: [
-    "Podrá leer, pulsar botones y reemplazar texto en esta ventana. Una acción puede tener efectos fuera de ella.",
-    "Can read, press buttons and replace text in this window. Actions can have effects beyond this window.",
+    "Podrá leer, desplazar contenido, pulsar botones y reemplazar texto en esta ventana. Una acción puede tener efectos fuera de ella.",
+    "Can read, scroll, press buttons and replace text in this window. Actions can have effects beyond this window.",
   ],
   pick: ["Elige una ventana", "Choose a window"],
   choose: ["Elegir ventana", "Choose window"],
@@ -317,6 +354,9 @@ const words = {
 };
 
 const eventNames = {
+  images_enabled: ["Capturas autorizadas", "Screenshots allowed"],
+  screenshot: ["Captura entregada", "Screenshot delivered"],
+  scroll: ["Desplazamiento", "Scrolled"],
   agent_added: ["Agente vinculado", "Agent added"],
   agent_revoked: ["Clave revocada", "Key revoked"],
   requested: ["Solicitud recibida", "Access requested"],
@@ -345,6 +385,8 @@ const eventNames = {
 };
 
 const errors = {
+  capture_permission: ["Permite a Rienda grabar la pantalla en Ajustes del Sistema y vuelve a abrirla. También puedes pegar una captura.", "Allow Screen Recording for Rienda in System Settings and reopen it. You can also paste a screenshot."],
+  capture_unavailable: ["No se ha podido obtener la imagen. Prueba otra ventana o elige un PNG o JPEG.", "Couldn’t capture this image. Try another window or choose a PNG or JPEG."],
   invalid_agent: [
     "Usa un nombre de hasta 36 caracteres. Puedes conectar 16 agentes.",
     "Use up to 36 characters. You can connect 16 agents.",

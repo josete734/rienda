@@ -48,6 +48,7 @@ jobs:
           go vet ./...
           go test -count=1 -cover ./...
           node --check ui/app.js
+          node --check ui/vision.js
           node --check ui/strings.js
           node tests/strings.cjs
       - name: Check for data races

@@ -5,8 +5,9 @@ import Foundation
 typealias Message = [String: Any]
 
 // This object lives on one serial queue. Only the macOS app has Accessibility
-// consent. No synthetic keyboard, mouse, AppleScript or screen capture.
+// consent. Image-only grants use ScreenCaptureKit independently.
 final class AccessibilityBridge {
+    private let capture = CaptureBridge()
     private struct Window {
         let handle: AXUIElement
         let pid: pid_t
@@ -67,6 +68,14 @@ final class AccessibilityBridge {
         var values: CFArray?
         guard AXUIElementCopyActionNames(item, &values) == .success else { return false }
         return (values as? [String])?.contains(kAXPressAction) == true
+    }
+
+    private func canScroll(_ item: AXUIElement, _ role: String) -> Bool {
+        guard role == kAXScrollBarRole, string(item, kAXOrientationAttribute) == kAXVerticalOrientationValue,
+              attribute(item, kAXEnabledAttribute) as? Bool == true else { return false }
+        var names: CFArray?
+        guard AXUIElementCopyActionNames(item, &names) == .success, let actions = names as? [String] else { return false }
+        return actions.contains(kAXIncrementAction) && actions.contains(kAXDecrementAction)
     }
 
     private func canEdit(_ item: AXUIElement, _ role: String) -> Bool {
@@ -139,11 +148,12 @@ final class AccessibilityBridge {
                 let value = string(item, kAXValueAttribute, limit: 500)
                 let press = canPress(item, role)
                 let edit = canEdit(item, role)
-                if (press || edit || !name.isEmpty || !value.isEmpty) && belongs(item, to: root) {
+                let scroll = canScroll(item, role)
+                if (press || edit || scroll || !name.isEmpty || !value.isEmpty) && belongs(item, to: root) {
                     let ref = String(controls.count + 1)
-                    if press || edit { controls[ref] = Target(element: item, root: id, role: role, label: name) }
+                    if press || edit || scroll { controls[ref] = Target(element: item, root: id, role: role, label: name) }
                     items.append(["ref": ref, "role": role, "name": name, "value": value,
-                                  "press": press, "edit": edit])
+                                  "press": press, "edit": edit, "scroll": scroll])
                 }
             }
             if !limited {
@@ -169,8 +179,10 @@ final class AccessibilityBridge {
             }
             return [:]
         }
-        guard AXIsProcessTrusted() else { return ["error": "permission"] }
         guard !Self.isLocked() else { return ["error": "locked"] }
+        if operation == "sources" { return capture.list() }
+        if operation == "preview" { return capture.visual(q["window"] as? String ?? "") }
+        guard AXIsProcessTrusted() else { return ["error": "permission"] }
         if operation == "windows" { return listWindows() }
         guard let id = q["window"] as? String, let root = windows[id],
               string(root.handle, kAXRoleAttribute) == kAXWindowRole,
@@ -179,6 +191,18 @@ final class AccessibilityBridge {
               belongs(root.handle, to: root) else { return ["error": "closed"] }
         if operation == "read" { return read(root, id: id) }
 
+        if operation == "screenshot" {
+            var position = CGPoint.zero
+            var size = CGSize.zero
+            guard let p = attribute(root.handle, kAXPositionAttribute), CFGetTypeID(p) == AXValueGetTypeID(),
+                  let s = attribute(root.handle, kAXSizeAttribute), CFGetTypeID(s) == AXValueGetTypeID(),
+                  AXValueGetValue(p as! AXValue, .cgPoint, &position),
+                  AXValueGetValue(s as! AXValue, .cgSize, &size) else { return ["error": "capture_unavailable"] }
+            let result = capture.window(id, pid: root.pid, title: root.title, frame: CGRect(origin: position, size: size))
+            guard belongs(root.handle, to: root), string(root.handle, kAXTitleAttribute) == root.title,
+                  !Self.isLocked() else { return ["error": "closed"] }
+            return result
+        }
         defer { controls.removeAll() }
         guard let ref = q["ref"] as? String, let target = controls[ref], target.root == id,
               belongs(target.element, to: root), string(target.element, kAXRoleAttribute) == target.role,
@@ -186,6 +210,11 @@ final class AccessibilityBridge {
               !timeUp, !Self.isLocked() else { return ["error": "stale"] }
         let result: AXError
         switch operation {
+        case "scroll" where canScroll(target.element, target.role):
+            let direction = q["value"] as? String
+            guard direction == "up" || direction == "down" else { return ["error": "unsupported"] }
+            let action = direction == "down" ? kAXIncrementAction : kAXDecrementAction
+            result = AXUIElementPerformAction(target.element, action as CFString)
         case "press" where canPress(target.element, target.role):
             result = AXUIElementPerformAction(target.element, kAXPressAction as CFString)
         case "fill" where canEdit(target.element, target.role):

@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Automation;
@@ -16,6 +19,45 @@ internal sealed class AccessibilityBridge
     private static extern bool CloseDesktop(IntPtr desktop);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool GetUserObjectInformation(IntPtr handle, int index, StringBuilder info, int bytes, out int needed);
+
+    [DllImport("user32.dll")]
+    private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hwnd);
+
+    // Ask the chosen HWND to paint its own contents. Never copy a screen region.
+    private static Map Capture(Root root)
+    {
+        var info = root.Window.Current;
+        IntPtr hwnd = new IntPtr(info.NativeWindowHandle);
+        uint pid;
+        if (hwnd == IntPtr.Zero || IsIconic(hwnd) || GetWindowThreadProcessId(hwnd, out pid) == 0 ||
+            pid != root.Pid || Locked()) return Error("closed");
+        int w = (int)info.BoundingRectangle.Width, h = (int)info.BoundingRectangle.Height;
+        if (w < 1 || h < 1 || w > 8192 || h > 8192 || (long)w * h > 24000000) return Error("capture_unavailable");
+        using (var original = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+        {
+            using (var g = Graphics.FromImage(original))
+            {
+                IntPtr dc = g.GetHdc();
+                try { if (!PrintWindow(hwnd, dc, 2)) return Error("capture_unavailable"); }
+                finally { g.ReleaseHdc(dc); }
+            }
+            if (Locked() || IsIconic(hwnd) || GetWindowThreadProcessId(hwnd, out pid) == 0 || pid != root.Pid ||
+                root.Window.Current.NativeWindowHandle != info.NativeWindowHandle ||
+                Text(root.Window.Current.Name, 160) != root.Title) return Error("closed");
+            double scale = Math.Min(1.0, 1920.0 / Math.Max(w,h));
+            using (var scaled = new Bitmap(original, Math.Max(1, (int)(w * scale)), Math.Max(1, (int)(h * scale))))
+            using (var bytes = new MemoryStream())
+            {
+                scaled.Save(bytes, ImageFormat.Jpeg);
+                if (bytes.Length > 3145728) return Error("capture_unavailable");
+                return new Map { { "image", Convert.ToBase64String(bytes.ToArray()) } };
+            }
+        }
+    }
 
     private sealed class Root
     {
@@ -138,6 +180,8 @@ internal sealed class AccessibilityBridge
             bool press = state.IsEnabled && CanInvoke(role) &&
                 (node.TryGetCurrentPattern(InvokePattern.Pattern, out pattern) ||
                  node.TryGetCurrentPattern(TogglePattern.Pattern, out pattern));
+            bool scroll = state.IsEnabled && node.TryGetCurrentPattern(ScrollPattern.Pattern, out pattern) &&
+                ((ScrollPattern)pattern).Current.VerticallyScrollable;
             bool edit = false;
             if ((role == ControlType.Edit || role == ControlType.Document) &&
                 node.TryGetCurrentPattern(ValuePattern.Pattern, out pattern))
@@ -148,13 +192,13 @@ internal sealed class AccessibilityBridge
             }
             else if (role == ControlType.Document && node.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
                 value = Text(((TextPattern)pattern).DocumentRange.GetText(500), 500);
-            if (label.Length != 0 || value.Length != 0 || press || edit)
+            if (label.Length != 0 || value.Length != 0 || press || edit || scroll)
             {
                 string key = (controls.Count + 1).ToString();
-                if (press || edit)
+                if (press || edit || scroll)
                     controls[key] = new Target { Node = node, Window = id, Label = label, Role = role };
                 output.Add(new Map { { "ref", key }, { "role", role.ProgrammaticName.Replace("ControlType.", "") },
-                    { "name", label }, { "value", value }, { "press", press }, { "edit", edit } });
+                    { "name", label }, { "value", value }, { "press", press }, { "edit", edit }, { "scroll", scroll } });
             }
         }
         if (limited) return;
@@ -182,6 +226,7 @@ internal sealed class AccessibilityBridge
                 Text(root.Window.Current.Name, 160) != root.Title ||
                 !Automation.Compare(walker.GetParent(root.Window), AutomationElement.RootElement))
                 return Error("closed");
+            if (op == "screenshot") return Capture(root);
             if (op == "read")
             {
                 var output = new List<Map>();
@@ -204,6 +249,14 @@ internal sealed class AccessibilityBridge
                 if (node.TryGetCurrentPattern(InvokePattern.Pattern, out pattern)) ((InvokePattern)pattern).Invoke();
                 else if (node.TryGetCurrentPattern(TogglePattern.Pattern, out pattern)) ((TogglePattern)pattern).Toggle();
                 else return Error("unsupported");
+            }
+            else if (op == "scroll" && node.TryGetCurrentPattern(ScrollPattern.Pattern, out pattern) &&
+                ((ScrollPattern)pattern).Current.VerticallyScrollable)
+            {
+                string direction = Get(q, "value");
+                if (direction != "up" && direction != "down") return Error("unsupported");
+                ((ScrollPattern)pattern).Scroll(ScrollAmount.NoAmount,
+                    direction == "down" ? ScrollAmount.LargeIncrement : ScrollAmount.LargeDecrement);
             }
             else if (op == "fill" && target.Role == ControlType.Edit &&
                 node.TryGetCurrentPattern(ValuePattern.Pattern, out pattern) && !((ValuePattern)pattern).Current.IsReadOnly)

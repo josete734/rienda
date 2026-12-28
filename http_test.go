@@ -86,7 +86,7 @@ func TestPhoneScopePairAndRevoke(t *testing.T) {
 	post(t, phone, origin, "/api/bootstrap", raw, "{}", nil, 401)
 	token := post(t, phone, origin, "/api/bootstrap", code, "{}", nil, 200)["token"].(string)
 	post(t, phone, origin, "/api/bootstrap", code, "{}", nil, 401)
-	for _, op := range []string{"add", "revoke", "preferences", "network", "pause", "invite", "quit", "practice", "clear", "permission"} {
+	for _, op := range []string{"add", "revoke", "preferences", "network", "pause", "invite", "quit", "practice", "clear", "permission", "sources", "preview", "frame", "stop_stream"} {
 		res := post(t, phone, origin, "/api/"+op, token, "{}", nil, 400)
 		if res["error"] != "forbidden" {
 			t.Fatal(op, res)
@@ -199,7 +199,7 @@ func TestMCPOverLoopback(t *testing.T) {
 		}
 		return r["structuredContent"].(object)
 	}
-	if len(rpc("tools/list", object{})["tools"].([]any)) != 6 {
+	if len(rpc("tools/list", object{})["tools"].([]any)) != 10 {
 		t.Fatal("wrong tool count")
 	}
 	if call("approve", object{})["error"] == nil {
@@ -592,5 +592,29 @@ func TestPackagedVersionsMatch(t *testing.T) {
 		if e != nil || !strings.Contains(string(data), want) {
 			t.Errorf("%s does not declare %s (%v)", file, version, e)
 		}
+	}
+}
+
+func TestStdioAgainstMCP(t *testing.T) {
+	h, _, raw, _ := testHub(t)
+	s := httptest.NewUnstartedServer(nil)
+	origin := "http://" + s.Listener.Addr().String()
+	s.Config.Handler = (&application{h: h}).handler(agentAPI, origin)
+	s.Start()
+	defer s.Close()
+	data := `{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2025-11-25"},"id":1}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","method":"tools/list","id":"query"}
+`
+	var buf strings.Builder
+	if err := relayStdio(strings.NewReader(data), &buf, s.Client(), s.URL+"/mcp", raw); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[1], "screenshot") || !strings.Contains(lines[1], `"id":"query"`) || strings.Contains(buf.String(), raw) {
+		t.Fatal("invalid stdio relay")
+	}
+	if err := relayStdio(strings.NewReader(data), io.Discard, s.Client(), s.URL+"/mcp", "invalid"); err == nil {
+		t.Fatal("wrong token accepted")
 	}
 }
