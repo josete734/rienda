@@ -55,7 +55,7 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
     private var window: NSWindow?
     private var navigation: LocalNavigation?
     private var closing = false
-    private let worker = DispatchQueue(label: "app.rienda.accessibility", qos: .userInitiated)
+    private let worker = DispatchQueue(label: "app.rienda.accessibility", qos: .userInitiated, autoreleaseFrequency: .workItem)
     private let bridge = AccessibilityBridge()
 
     // The menu bar follows the language chosen in the panel.

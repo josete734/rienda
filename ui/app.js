@@ -39,11 +39,8 @@ const paths = {
   exit: "M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5m5-4 5-5-5-5m-6 5h11",
   refresh: "M20 5v5h-5M4 19v-5h5m-5 0a8 8 0 0 0 14 3M20 10a8 8 0 0 0-14-3",
   shield: "M12 2c-2 2-5 3-9 4 0 9 2 13 9 16 7-3 9-7 9-16-4-1-7-2-9-4Zm-4 10 3 3 5-6",
-  key: "M14 12a5.5 5.5 0 1 0-2-2l-9 9v3h5v-3h3v-3Zm3-5h.01",
   cursor: "M4 3l16 8-7 2-3 7Zm10 11 6 6",
-  external: "M6 18 18 6M7 6h11v11",
   bulb: "M9 18h6M10 22h4M8 15a7 7 0 1 1 8 0l-1 3H9Z",
-  minus: "M5 12h14",
   wifi: "M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8 16a6.3 6.3 0 0 1 8 0m-4 4h.01",
   bell: "M6 9a6 6 0 0 1 12 0c0 3 .3 5 2 7H4c1.7-2 2-4 2-7Zm4 10a2 2 0 0 0 4 0",
 };
@@ -51,13 +48,12 @@ const icon = (id, size = 18) =>
   `<svg class="icon i-${id}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${
     paths[id]
   }"/></svg>`;
-const escapeHTML = (value) =>
+const esc = (value) =>
   String(value ?? "").replace(
     /[&<>"']/g,
     (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]),
   );
-const esc = escapeHTML;
-const attr = (value) => esc(value);
+const attr = esc;
 const brand =
   `<div class="brand"><img src="/icon.svg" width="35" height="35" alt=""><span>Rienda</span></div>`;
 const cord =
@@ -71,7 +67,7 @@ let lastRequest = "",
   setup,
   invitation,
   confirmation;
-let offset = 0, refreshID = 0, running = false, responseTimer, ended = false, lost = false;
+let offset = 0, refreshID = 0, running = false, responseTimer, countdownTimer, ended = false, lost = false;
 let prevFocus = null, pending = null, keyboard = false;
 // WebKit draws the focus ring on scripted focus, even for people using a mouse.
 const focusOn = (el) => el?.focus({ preventScroll: true, focusVisible: keyboard });
@@ -84,9 +80,10 @@ lang = systemLanguage();
 const text = (key, ...values) =>
   (words[key]?.[lang] || key).replace(/\{(\d+)\}/g, (_, i) => String(values[i] ?? ""));
 const t = (...args) => esc(text(...args));
-const locale = () => lang ? "en-US" : "es-ES";
-const time = (date) =>
-  new Date(date).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+const clocks = ["es-ES", "en-US"].map((locale) =>
+  new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" })
+);
+const time = (date) => clocks[lang].format(date);
 const pref = () => state.preferences;
 const btn = (action, label, art = "", style = "plain", extra = "") =>
   `<button type="button" class="button ${style}" data-action="${action}" ${extra}>${
@@ -96,13 +93,11 @@ const iconBtn = (action, label, art) =>
   `<button type="button" class="icon-button" aria-label="${t(label)}" title="${
     t(label)
   }" data-action="${action}">${icon(art)}</button>`;
-const field = (label, body, note = "") =>
-  `<label class="field"><span>${t(label)}</span>${body}${
-    note ? `<small>${t(note)}</small>` : ""
-  }</label>`;
+const field = (label, body) => `<label class="field"><span>${t(label)}</span>${body}</label>`;
 // The simulation must never look like a real agent sharing a real window.
 const liveLabel = (s) => s.mode === "visual" ? "imageAccess" : s.practice ? "practiceLabel" : s.pad ? "closeTest" : "active";
 const phoneDuration = () => state.phoneExpires ? t("allowedUntil", time(state.phoneExpires)) : t("untilUnpaired");
+const taskText = (s) => s.practice ? t(s.requested === "read" ? "practiceRead" : "practiceTask") : esc(s.task);
 const status = (label, cls = "") => `<span class="badge ${cls}"><i></i>${t(label)}</span>`;
 const row = (art, label, note, action, cls = "") =>
   `<div class="row ${cls}"><div class="row-label"><span class="row-symbol">${
@@ -198,23 +193,41 @@ function home() {
     <div class="hero-actions">${actions}</div></div>${cord}</section>${permissions()}`;
 }
 
+const eventIcons = {
+  screenshot: "photo",
+  images_enabled: "photo",
+  read: "eye",
+  press: "cursor",
+  fill: "cursor",
+  granted: "check",
+  stopped: "stop",
+  requested: "bell",
+  agent_added: "agents",
+  denied: "x",
+  unanswered: "time",
+  paused: "pause",
+  locked: "lock",
+  phone_paired: "phone",
+};
+function eventRow(e, details) {
+  const app = e.app === "Rienda practice" ? text("closeTest") : e.app;
+  return row(
+    eventIcons[e.kind] || "activity",
+    esc(eventNames[e.kind]?.[lang] || e.kind),
+    details ? esc([e.agent, app].filter(Boolean).join(" · ")) : "",
+    `<time>${time(e.at)}</time>`,
+  );
+}
 function recent(s) {
   if (!s.mode) return "";
-  const rows = (s.recent || []).map((e) =>
-    row(
-      ({ screenshot: "photo", images_enabled: "photo", read: "eye", press: "cursor", fill: "cursor", granted: "check" })[e.kind] || "activity",
-      esc(eventNames[e.kind]?.[lang] || e.kind),
-      "",
-      `<time>${time(e.at)}</time>`,
-    )
-  ).join("");
+  const rows = (s.recent || []).map((e) => eventRow(e, false)).join("");
   const duration = s.untilStopped ? t("noTimeout") : t("ends", time(s.expires));
   return `<p class="footnote">${icon("time", 15)}<span>${duration}</span></p>${
     group("recent", rows)
   }`;
 }
 function sessionHero(s) {
-  const task = s.practice ? t(s.requested === "read" ? "practiceRead" : "practiceTask") : esc(s.task);
+  const task = taskText(s);
   const title = !s.mode
     ? esc(s.practice ? text("practiceLabel") : s.agent)
     : s.mode === "visual"
@@ -381,33 +394,7 @@ function activity() {
         "emptySub",
         state.paused ? "" : btn("practice", "practiceFull", "play", "outline"),
       )
-      : `<div class="group logs">${
-        events.map((e) => {
-          const label = esc(eventNames[e.kind]?.[lang] || e.kind);
-          const id = ({
-            screenshot: "photo",
-            images_enabled: "photo",
-            read: "eye",
-            press: "cursor",
-            fill: "cursor",
-            granted: "check",
-            stopped: "stop",
-            requested: "bell",
-            agent_added: "agents",
-            denied: "x",
-            unanswered: "time",
-            paused: "pause",
-            locked: "lock",
-            phone_paired: "phone",
-          })[e.kind] || "activity";
-          return row(
-            id,
-            label,
-            esc([e.agent, e.app === "Rienda practice" ? text("closeTest") : e.app].filter(Boolean).join(" · ")),
-            `<time>${time(e.at)}</time>`,
-          );
-        }).join("")
-      }</div>`);
+      : `<div class="group logs">${events.map((e) => eventRow(e, true)).join("")}</div>`);
 }
 function settings() {
   const p = pref();
@@ -425,7 +412,7 @@ function settings() {
       `<option value="${id}" ${p.language === id ? "selected" : ""}>${l}</option>`
     ).join("")
   }</select>`;
-  return `<div class="theme-settings">${swatches}</div>
+  return `${swatches}
   <div class="group">${row("settings", t("language"), "", langs)}
   ${row("desktop", t("deviceName"), esc(p.device), btn("rename", "edit", "", "outline small"))}
   ${
@@ -525,9 +512,9 @@ function agentSuggestion(client) {
   while (exists(name)) name = client + " " + suffix++;
   return name;
 }
+const clients = ["T3 Code", "Codex", "Claude Code", "other"];
 function showAdd() {
   if (state.session?.capture === "screen") return toast(text("stopBeforeSecrets"), true);
-  const clients = ["T3 Code", "Codex", "Claude Code", "other"];
   const clientSelect = `<select id="client">${
     clients.map((v) => `<option value="${attr(v)}">${v === "other" ? t("other") : esc(v)}</option>`)
       .join("")
@@ -607,10 +594,11 @@ function showConnection() {
 }
 function refreshConnection() {
   if (!setup || dialogKind !== "connection") return;
-  const seen = state.agents.find((agent) => agent.id === setup.id)?.seen;
-  document.getElementById("connectState").innerHTML = seen
-    ? status("connected")
-    : status("waitAgent", "muted");
+  const seen = !!state.agents.find((agent) => agent.id === setup.id)?.seen;
+  const node = document.getElementById("connectState");
+  if (node.dataset.connected === String(seen)) return;
+  node.dataset.connected = String(seen);
+  node.innerHTML = seen ? status("connected") : status("waitAgent", "muted");
 }
 function choosePairDuration() {
   modal("duration", frame(
@@ -672,14 +660,13 @@ function requestCard(s) {
   const duration = pref().untilStopped && s.requested !== "visual"
     ? t("untilStopped")
     : `${pref().minutes} min`;
-  const task = s.practice ? t(s.requested === "read" ? "practiceRead" : "practiceTask") : esc(s.task);
   return `<div class="request"><div class="request-by"><div class="small-icon">${
     icon("agents", 20)
   }</div><div>
    <strong>${s.practice ? t("practiceLabel") : esc(s.agent)}</strong><small>${
     t(s.requested)
   } · ${duration}</small></div>
-   <time data-countdown></time></div><p>${task}</p></div>`;
+   <time data-countdown></time></div><p>${taskText(s)}</p></div>`;
 }
 // Stays open until dismissed, so nobody misses that an agent was left waiting.
 function showMissed(s) {
@@ -702,7 +689,7 @@ function showReview(restart = true, problem = "") {
   let content = requestCard(s);
   if (s.practice) content += `<p class="notice">${icon("shield")}${t("practiceSafe")}</p>`;
   else if (problem) {
-    content += `<div class="notice error">${icon("help", 18)}<p>${errorText(problem)}</p></div>`;
+    content += `<div class="notice error">${icon("help", 18)}<p>${esc(errorText(problem))}</p></div>`;
     if (problem === "permission" && !phone) content += btn("permission", "grantMac", "", "outline");
   } else if (offered.length) content += selectControls();
   else content += `<p>${t(s.requested === "control" ? "controlDesc" : "readDesc")}</p>`;
@@ -717,7 +704,7 @@ function showReview(restart = true, problem = "") {
       ? `<label class="image-choice"><input type="checkbox" id="allowImages"><span><strong>${t("windowImages")}</strong><small>${t("pixelsNotice")}</small></span></label>`
       : `<p class="hint">${t(!selected && !phone ? "asksImages" : "imagesSeparate")}</p>`;
   }
-  let approval = s.practice
+  const approval = s.practice
     ? btn("allow-practice", "allowDemo", "check", "dark")
     : offered.length
     ? btn("allow", "allow", "check", "dark", selected ? "" : "disabled")
@@ -725,8 +712,7 @@ function showReview(restart = true, problem = "") {
   modal("review", frame(t("pending"), content, btn("decline", "decline", "", "outline") + approval));
 }
 function errorText(code) {
-  if (code === "permission") return t("permission");
-  return esc((errors[code] || errors.failed)[lang]);
+  return code === "permission" ? text("permission") : (errors[code] || errors.failed)[lang];
 }
 function toast(value, error = false) {
   clearTimeout(responseTimer);
@@ -752,22 +738,27 @@ function report(err) {
   }
   const body = errorText(err.code);
   if (sheet.open) {
+    clearTimeout(responseTimer);
     const node = sheet.querySelector(".dialog-error");
     if (node) {
       node.classList.remove("success");
-      node.innerHTML = body;
+      node.textContent = body;
     }
-  } else toast((errors[err.code] || errors.failed)[lang], true);
+  } else toast(body, true);
 }
 function clearAuth() {
-  ownerKey = "";
+  ended = true;
+  clearTimeout(countdownTimer);
+  clearTimeout(responseTimer);
+  message.classList.remove("shown");
+  stopMedia();
+  // Another tab may already have paired this phone again.
   try {
-    storage().removeItem(sessionKey);
+    if (storage().getItem(sessionKey) === ownerKey) storage().removeItem(sessionKey);
   } catch {}
+  ownerKey = "";
 }
 function unauthorized() {
-  stopMedia();
-  ended = true;
   clearAuth();
   dismiss(true);
   root.innerHTML = `<main class="unavailable">${brand}<h1>${t("reconnect")}</h1><p>${
@@ -789,44 +780,52 @@ async function api(action, data = {}, key = ownerKey) {
   return response.json();
 }
 function updateTimers() {
+  clearTimeout(countdownTimer);
   const s = state?.session;
-  if (!s) return;
-  if (s.untilStopped) {
-    document.querySelectorAll("[data-countdown]").forEach((el) => el.textContent = text("noLimit"));
-    return;
+  if (!s || ended || document.hidden) return;
+  const timers = document.querySelectorAll("[data-countdown]");
+  if (!timers.length) return;
+  let value = text("noLimit");
+  if (!s.untilStopped) {
+    const ms = Math.max(0, Math.min(s.expires, s.idle || Infinity) - now());
+    const seconds = Math.ceil(ms / 1000);
+    value = String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+    // Wake at the next visible second instead of ticking when no countdown is shown.
+    if (ms > 0) countdownTimer = setTimeout(updateTimers, ms % 1000 || 1000);
   }
-  const end = Math.min(s.expires, s.idle || Infinity);
-  const remaining = Math.max(0, Math.ceil((end - now()) / 1000));
-  document.querySelectorAll("[data-countdown]").forEach((el) => {
-    el.textContent = String(Math.floor(remaining / 60)).padStart(2, "0") + ":" +
-      String(remaining % 60).padStart(2, "0");
-  });
+  for (const el of timers) if (el.textContent !== value) el.textContent = value;
 }
 function render(force = false) {
   const p = pref();
   lang = p.language === "auto" ? systemLanguage() : p.language === "es" ? 0 : 1;
-  document.documentElement.lang = lang ? "en" : "es";
-  document.documentElement.dataset.theme = p.theme;
   const s = state.session;
   void syncStream(s);
-  document.title = !s
-    ? "Rienda"
-    : s.practice
-    ? text("practiceLabel")
-    : text(s.mode ? liveLabel(s) : "pending") + " · Rienda";
+  // Frame requests and countdowns refresh separately. Other views only show a session banner.
   const mark = JSON.stringify({
     ...state,
-    now: null,
-    events: view === "activity" ? state.events : null,
-    agents: state.agents?.map((v) => ({ ...v, seen: !!v.seen })),
+    view, lang, now: undefined,
+    session: s && (view === "home" || phone
+      ? { ...s, frame: undefined, idle: undefined, title: undefined }
+      : [s.ticket, s.mode, s.agent, liveLabel(s)]),
+    events: view === "activity" ? state.events : undefined,
+    agents: view === "agents" ? state.agents.map((a) => ({ ...a, seen: !!a.seen })) : state.agents?.length,
   });
   if (force || lastMark !== mark) {
+    document.documentElement.lang = lang ? "en" : "es";
+    document.documentElement.dataset.theme = p.theme;
+    document.title = !s
+      ? "Rienda"
+      : s.practice
+      ? text("practiceLabel")
+      : text(s.mode ? liveLabel(s) : "pending") + " · Rienda";
     const focused = root.contains(document.activeElement)
       ? document.activeElement?.dataset?.action
       : null;
+    const scrollTop = root.querySelector(".main")?.scrollTop;
     lastMark = mark;
     root.innerHTML = shell();
     focusAction(focused);
+    if (scrollTop) root.querySelector(".main").scrollTop = scrollTop;
   }
   // Whatever is still pending once its time is up went unanswered. Report it even if another dialog hid it.
   if (s && !s.mode) pending = s;
@@ -838,7 +837,7 @@ function render(force = false) {
     dismiss(true);
     if (!s) toast(text("requestGone"));
   }
-  if (dialogKind === "pair" && (state.paired || !state.remote || now() >= invitation.expires)) {
+  if (dialogKind === "pair" && (state.paired || state.locked || !state.remote || now() >= invitation.expires)) {
     dismiss(true);
   }
   if ((!sheet.open || dialogKind === "missed") && s && !s.mode && lastRequest !== s.ticket) {
@@ -872,6 +871,7 @@ async function refresh(force = false) {
     if (preview) dismiss(true);
     if (!lost) {
       lost = true;
+      clearTimeout(responseTimer);
       message.textContent = text("disconnected");
       message.className = "error shown";
     }
@@ -1072,7 +1072,6 @@ async function act(button) {
         } catch (e) {
           if (e.code) throw e;
         }
-        ended = true;
         clearAuth();
         root.innerHTML = `<main class="unavailable">${brand}<h1>${t("ended")}</h1><p>${
           t("endedHint")
@@ -1230,7 +1229,7 @@ document.addEventListener("change", (event) => {
   if (el.id === "language") void runAction(null, () => updatePrefs({ language: el.value }));
   if (el.id === "client") {
     const name = document.querySelector("#agentName");
-    if (["T3 Code", "Codex", "Claude Code", "other"].map(agentSuggestion).includes(name.value)) {
+    if (clients.some((client) => agentSuggestion(client) === name.value)) {
       name.value = agentSuggestion(el.value);
     }
   }
@@ -1255,7 +1254,7 @@ sheet.addEventListener("cancel", (e) => {
   if (!running) dismiss();
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) void refresh();
+  if (!document.hidden && !running) void refresh();
 });
 async function start() {
   const boot = location.hash.match(/^#(open|pair)\/([A-Za-z0-9_-]+)$/);
@@ -1283,6 +1282,5 @@ async function start() {
     setTimeout(poll, stream?.granted ? 350 : document.hidden ? 3000 : 1100);
   }
   setTimeout(poll, 1100);
-  setInterval(updateTimers, 500);
 }
 void start();

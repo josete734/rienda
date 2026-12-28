@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"sync"
 	"time"
@@ -12,6 +14,8 @@ const (
 	requestLifetime = 2 * time.Minute
 	idleLifetime    = 2 * time.Minute
 	operationLimit  = 8 * time.Second
+	maxControls     = 200
+	maxWindows      = 80
 )
 
 type object = map[string]any
@@ -34,7 +38,7 @@ type access struct {
 	Mode        string
 	Selection   window
 	Offered     map[string]window
-	Refs        map[string]control
+	Refs        map[string]actionRef
 	Deadline    time.Time
 	Idle        time.Time
 	Pad         pad
@@ -292,6 +296,30 @@ func (h *hub) status(owner, id string, finish bool) (object, error) {
 	return agentState(s), nil
 }
 
+// Caller holds h.mu. The displayed list and the set of approvable targets
+// must come from the same filtered snapshot.
+func (s *access) offerWindows(native []window) []window {
+	list := make([]window, 0, min(len(native), maxWindows)+1)
+	for _, w := range native {
+		w.App = short(w.App, 96)
+		w.Title = short(w.Title, 160)
+		if eligible(w) {
+			list = append(list, w)
+			if len(list) == maxWindows {
+				break
+			}
+		}
+	}
+	if s.Requested != "visual" {
+		list = append(list, demoWindow)
+	}
+	s.Offered = make(map[string]window, len(list))
+	for _, w := range list {
+		s.Offered[w.ID] = w
+	}
+	return list
+}
+
 func (h *hub) windows(ctx context.Context, ticket string) ([]window, error) {
 	h.mu.Lock()
 	h.expire()
@@ -313,29 +341,15 @@ func (h *hub) windows(ctx context.Context, ticket string) ([]window, error) {
 		if e != nil {
 			return nil, e
 		}
-		for _, w := range r.Windows {
-			w.App = short(w.App, 96)
-			w.Title = short(w.Title, 160)
-			if eligible(w) {
-				list = append(list, w)
-			}
-			if len(list) >= 80 {
-				break
-			}
-		}
+		list = r.Windows
 	}
-	list = append(list, demoWindow)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.expire()
 	if h.session != s || s.Mode != "" {
 		return nil, fault("expired")
 	}
-	s.Offered = map[string]window{}
-	for _, w := range list {
-		s.Offered[w.ID] = w
-	}
-	return list, nil
+	return s.offerWindows(list), nil
 }
 
 // A human must select a target we actually offered for the current ticket.
@@ -405,21 +419,38 @@ func (h *hub) grant(s *access, target window, mode string) {
 	}
 }
 
-func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (object, error) {
+// Controls and images share one device and the same grant check. On success
+// the caller owns both locks and must defer unlockGrant. Drop h.mu while
+// waiting on the device so Stop can interrupt the operation.
+func (h *hub) lockGrant(owner, id string) (*access, error) {
 	if !h.device.TryLock() {
 		return nil, fault("busy")
 	}
-	defer h.device.Unlock()
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.expire()
 	s := h.session
 	if s == nil || s.Owner != owner || s.ID != id {
+		h.unlockGrant()
 		return nil, fault("closed")
 	}
 	if s.Mode == "" {
+		h.unlockGrant()
 		return nil, fault("waiting_for_owner")
 	}
+	return s, nil
+}
+
+func (h *hub) unlockGrant() {
+	h.mu.Unlock()
+	h.device.Unlock()
+}
+
+func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (object, error) {
+	s, err := h.lockGrant(owner, id)
+	if err != nil {
+		return nil, err
+	}
+	defer h.unlockGrant()
 	if s.Mode == "visual" {
 		return nil, fault("images_only")
 	}
@@ -455,7 +486,6 @@ func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (ob
 	// No replay of a mutating action or references from a previous snapshot.
 	s.Refs = nil
 	var r nativeResponse
-	var err error
 	if s.Selection.ID == demoID {
 		r, err = s.Pad.run(q)
 	} else {
@@ -493,10 +523,22 @@ func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (ob
 	if op != "read" {
 		return object{"state": "done", "refresh_required": true}, nil
 	}
-	s.Refs = map[string]control{}
-	out := make([]control, 0, min(len(r.Controls), 200))
+	return s.controlSnapshot(r), nil
+}
+
+// Keep only the handle and permitted actions between reads. Labels and
+// field values belong in this response, even if the grant stays open.
+type actionRef struct {
+	Ref                 string
+	Press, Edit, Scroll bool
+}
+
+func (s *access) controlSnapshot(r nativeResponse) object {
+	var handles [maxControls]string
+	actions := 0
+	out := make([]control, 0, min(len(r.Controls), maxControls))
 	for _, c := range r.Controls {
-		if len(out) == 200 {
+		if len(out) == maxControls {
 			r.Truncated = true
 			break
 		}
@@ -512,20 +554,28 @@ func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (ob
 			c.Scroll = false
 		}
 		if c.Press || c.Edit || c.Scroll {
-			ref := secret()[:16]
-			s.Refs[ref] = c
-			c.Ref = ref
-		} else {
-			c.Ref = ""
+			handles[len(out)] = c.Ref
+			actions++
 		}
+		c.Ref = ""
 		out = append(out, c)
 	}
-	stable := append([]control(nil), out...)
-	for i := range stable {
-		stable[i].Ref = ""
+	// Calculate the revision before attaching fresh single-use references.
+	hash := sha256.New()
+	hash.Write([]byte(s.ID))
+	_ = json.NewEncoder(hash).Encode(out)
+	revision := base64.RawURLEncoding.EncodeToString(hash.Sum(nil))[:20]
+	if actions > 0 {
+		s.Refs = make(map[string]actionRef, actions)
+		for i := range out {
+			if handles[i] != "" {
+				c := &out[i]
+				c.Ref = secret()[:16]
+				s.Refs[c.Ref] = actionRef{handles[i], c.Press, c.Edit, c.Scroll}
+			}
+		}
 	}
-	encoded, _ := json.Marshal(stable)
-	return object{"controls": out, "truncated": r.Truncated, "app": s.Selection.App, "mode": s.Mode, "revision": digest(s.ID + string(encoded))[:20]}, nil
+	return object{"controls": out, "truncated": r.Truncated, "app": s.Selection.App, "mode": s.Mode, "revision": revision}
 }
 
 func (h *hub) snapshot(phone bool) object {

@@ -107,21 +107,7 @@ func (h *hub) visualPreview(ctx context.Context, op string, in input) (object, e
 		}
 		return object{"image": r.Image}, nil
 	}
-	s.Offered = map[string]window{}
-	list := []window{}
-	for _, w := range r.Windows {
-		w.App = short(w.App, 96)
-		w.Title = short(w.Title, 160)
-		if !eligible(w) {
-			continue
-		}
-		s.Offered[w.ID] = w
-		list = append(list, w)
-		if len(list) >= 80 {
-			break
-		}
-	}
-	return object{"windows": list}, nil
+	return object{"windows": s.offerWindows(r.Windows)}, nil
 }
 
 func (h *hub) submitFrame(in input) error {
@@ -181,10 +167,19 @@ func prepareFrame(data string, args map[string]string) (object, error) {
 	if err != nil {
 		return nil, fault("capture_unavailable")
 	}
-	region := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(region, region.Bounds(), img, image.Pt(x, y), draw.Src)
+	// Encode directly from the decoded JPEG planes. A bounded view avoids
+	// allocating a second full-size RGBA bitmap for each frame.
+	if w != cfg.Width || h != cfg.Height {
+		src, ok := img.(interface {
+			SubImage(image.Rectangle) image.Image
+		})
+		if !ok {
+			return nil, fault("capture_unavailable")
+		}
+		img = src.SubImage(image.Rect(x, y, x+w, y+h))
+	}
 	var b bytes.Buffer
-	if jpeg.Encode(&b, region, &jpeg.Options{Quality: 90}) != nil || b.Len() > maxFrameBytes*3/4 {
+	if jpeg.Encode(&b, img, &jpeg.Options{Quality: 90}) != nil || b.Len() > maxFrameBytes*3/4 {
 		return nil, fault("capture_unavailable")
 	}
 	return object{"width": w, "height": h, "x": x, "y": y, "source_width": cfg.Width, "source_height": cfg.Height, "image": base64.StdEncoding.EncodeToString(b.Bytes())}, nil
@@ -200,8 +195,8 @@ func practiceFrame(on bool) string {
 	fill(img.Bounds(), color.RGBA{248, 246, 242, 255})
 	fill(image.Rect(280, 239, 360, 262), ink)
 	fill(image.Rect(294, 271, 346, 284), ink)
-	for y := 0; y < 240; y++ {
-		for x := 0; x < 640; x++ {
+	for y := range 240 {
+		for x := range 640 {
 			r := (x-320)*(x-320) + (y-144)*(y-144)
 			switch {
 			case r < 76*76 && on:
@@ -221,20 +216,11 @@ func practiceFrame(on bool) string {
 }
 
 func (h *hub) screenshot(ctx context.Context, owner string, args map[string]string) (object, error) {
-	if !h.device.TryLock() {
-		return nil, fault("busy")
+	s, err := h.lockGrant(owner, args["request_id"])
+	if err != nil {
+		return nil, err
 	}
-	defer h.device.Unlock()
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.expire()
-	s := h.session
-	if s == nil || s.ID != args["request_id"] || s.Owner != owner {
-		return nil, fault("closed")
-	}
-	if s.Mode == "" {
-		return nil, fault("waiting_for_owner")
-	}
+	defer h.unlockGrant()
 	if s.Capture.Kind == "" {
 		return nil, fault("screenshots_disabled")
 	}
@@ -254,7 +240,6 @@ func (h *hub) screenshot(ctx context.Context, owner string, args map[string]stri
 	}
 	on := s.Pad.On
 	h.mu.Unlock()
-	var err error
 	switch {
 	case data != "":
 	case pending != nil:

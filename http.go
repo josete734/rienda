@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-//go:embed ui/*
+//go:embed ui/index.html ui/app.js ui/strings.js ui/vision.js ui/style.css ui/icon.svg ui/cord.webp
 var assets embed.FS
 
 type application struct {

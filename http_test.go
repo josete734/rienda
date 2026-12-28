@@ -70,8 +70,7 @@ func TestSeparateAuthorities(t *testing.T) {
 func TestPhoneScopePairAndRevoke(t *testing.T) {
 	h, c, raw, _ := testHub(t)
 	a := application{h: h}
-	timeNow := time.Now()
-	h.now = func() time.Time { return timeNow }
+	advance := manualClock(h)
 	if _, err := h.invite(false); err == nil {
 		t.Fatal("remote invite enabled at startup")
 	}
@@ -119,14 +118,13 @@ func TestPhoneScopePairAndRevoke(t *testing.T) {
 		t.Fatal("session survived phone revoke")
 	}
 	link, _ = h.invite(false)
-	timeNow = timeNow.Add(2 * time.Minute)
+	advance(2 * time.Minute)
 	post(t, phone, origin, "/api/bootstrap", strings.Split(link, "#pair/")[1], "{}", nil, 401)
 }
 
 func TestPhonePairLifetime(t *testing.T) {
 	h, _, _, _ := testHub(t)
-	now := time.Now()
-	h.now = func() time.Time { return now }
+	advance := manualClock(h)
 	h.remote = "https://test.invalid:8443"
 	code := func(open bool) string {
 		t.Helper()
@@ -137,7 +135,7 @@ func TestPhonePairLifetime(t *testing.T) {
 		return strings.Split(link, "#pair/")[1]
 	}
 	expired := code(true)
-	now = now.Add(2 * time.Minute)
+	advance(2 * time.Minute)
 	if _, ok := h.phone(expired, true); ok {
 		t.Fatal("expired QR accepted")
 	}
@@ -145,7 +143,7 @@ func TestPhonePairLifetime(t *testing.T) {
 	if !ok {
 		t.Fatal("pair")
 	}
-	now = now.Add(8 * time.Hour)
+	advance(8 * time.Hour)
 	if _, ok = h.phone(timed, false); ok {
 		t.Fatal("timed phone outlived its limit")
 	}
@@ -157,7 +155,7 @@ func TestPhonePairLifetime(t *testing.T) {
 	if _, ok = h.phone(longCode, true); ok {
 		t.Fatal("QR replay")
 	}
-	now = now.Add(31 * 24 * time.Hour)
+	advance(31 * 24 * time.Hour)
 	if _, ok = h.phone(long, false); !ok {
 		t.Fatal("phone expired")
 	}
@@ -365,15 +363,24 @@ func TestPanelFixture(t *testing.T) {
 func TestBridgeRoundtrip(t *testing.T) {
 	in, childOut := io.Pipe()
 	childIn, out := io.Pipe()
+	drain, gate := io.Pipe()
 	defer childOut.Close()
 	defer childIn.Close()
-	b := newPipe(in, out, func(string) {})
+	// Deliver both replies before call starts reading. A cancelled call's
+	// late frame must neither occupy a reply slot nor drop the fresh result.
+	b := newPipe(in, io.MultiWriter(out, gate), func(string) {})
 	go func() {
+		defer drain.Close()
 		var call nativeCall
 		if json.NewDecoder(childIn).Decode(&call) != nil {
 			return
 		}
-		_ = json.NewEncoder(childOut).Encode(nativeResponse{ID: call.ID, Controls: []control{{Role: "button", Name: "OK"}}})
+		replies := json.NewEncoder(childOut)
+		_ = replies.Encode(nativeResponse{ID: "previous", Image: "stale"})
+		_ = replies.Encode(nativeResponse{ID: call.ID, Controls: []control{{Role: "button", Name: "OK"}}})
+		// The listener must finish dispatching both replies to read this event.
+		_ = replies.Encode(nativeResponse{Op: "open"})
+		_ = json.NewDecoder(drain).Decode(&call)
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()

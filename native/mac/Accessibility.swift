@@ -42,22 +42,27 @@ final class AccessibilityBridge {
         return (list as? [AXUIElement]) ?? []
     }
 
-    private func secure(_ item: AXUIElement, role: String) -> Bool {
-        if role == "AXSecureTextField" || role == kAXSheetRole || role == "AXDialog" { return true }
-        if role == kAXTextFieldRole || role == kAXTextAreaRole || role == "AXComboBox" {
-            if string(item, kAXSubroleAttribute) == "AXSecureTextField" { return true }
-            let description = label(item).lowercased()
-            return ["password", "passcode", "contraseña", "one-time code"].contains { description.contains($0) }
-        }
-        return false
-    }
-
-    private func label(_ item: AXUIElement) -> String {
+    // Validate the same label we return. Each AX attribute lookup crosses a process boundary.
+    private func safeLabel(_ item: AXUIElement, role: String) -> String? {
+        if role == "AXSecureTextField" || role == kAXSheetRole || role == "AXDialog" { return nil }
+        let field = role == kAXTextFieldRole || role == kAXTextAreaRole || role == "AXComboBox"
+        if field && string(item, kAXSubroleAttribute) == "AXSecureTextField" { return nil }
         for key in [kAXTitleAttribute, kAXDescriptionAttribute, kAXPlaceholderValueAttribute] {
             let text = string(item, key)
-            if !text.isEmpty { return text }
+            if text.isEmpty { continue }
+            if field {
+                let lower = text.lowercased()
+                if ["password", "passcode", "contraseña", "one-time code"].contains(where: lower.contains) { return nil }
+            }
+            return text
         }
         return ""
+    }
+
+    private func actions(_ item: AXUIElement) -> [String] {
+        var names: CFArray?
+        guard AXUIElementCopyActionNames(item, &names) == .success else { return [] }
+        return (names as? [String]) ?? []
     }
 
     private func canPress(_ item: AXUIElement, _ role: String) -> Bool {
@@ -65,17 +70,14 @@ final class AccessibilityBridge {
               attribute(item, kAXEnabledAttribute) as? Bool == true else { return false }
         let subrole = string(item, kAXSubroleAttribute)
         guard !["AXCloseButton", "AXZoomButton", "AXMinimizeButton", "AXFullScreenButton"].contains(subrole) else { return false }
-        var values: CFArray?
-        guard AXUIElementCopyActionNames(item, &values) == .success else { return false }
-        return (values as? [String])?.contains(kAXPressAction) == true
+        return actions(item).contains(kAXPressAction)
     }
 
     private func canScroll(_ item: AXUIElement, _ role: String) -> Bool {
         guard role == kAXScrollBarRole, string(item, kAXOrientationAttribute) == kAXVerticalOrientationValue,
               attribute(item, kAXEnabledAttribute) as? Bool == true else { return false }
-        var names: CFArray?
-        guard AXUIElementCopyActionNames(item, &names) == .success, let actions = names as? [String] else { return false }
-        return actions.contains(kAXIncrementAction) && actions.contains(kAXDecrementAction)
+        let names = actions(item)
+        return names.contains(kAXIncrementAction) && names.contains(kAXDecrementAction)
     }
 
     private func canEdit(_ item: AXUIElement, _ role: String) -> Bool {
@@ -109,7 +111,8 @@ final class AccessibilityBridge {
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app, 0.35)
             for item in children(app, key: kAXWindowsAttribute, max: 32) {
-                guard !timeUp, string(item, kAXRoleAttribute) == kAXWindowRole,
+                if timeUp || result.count >= 80 { break }
+                guard string(item, kAXRoleAttribute) == kAXWindowRole,
                       string(item, kAXSubroleAttribute) == kAXStandardWindowSubrole,
                       attribute(item, kAXMinimizedAttribute) as? Bool != true else { continue }
                 let title = string(item, kAXTitleAttribute)
@@ -135,38 +138,36 @@ final class AccessibilityBridge {
         controls.removeAll()
         var items: [Message] = []
         var visited = 0
-        var limited = false
+        var limited = false, truncated = false
         func walk(_ item: AXUIElement, depth: Int) {
             guard !limited else { return }
             if visited >= 600 || items.count >= 200 || timeUp { limited = true; return }
-            if depth > 25 { return }
+            if depth > 25 { truncated = true; return }
             visited += 1
             let role = string(item, kAXRoleAttribute)
-            if role.isEmpty || secure(item, role: role) || (depth > 0 && role == kAXWindowRole) { return }
+            if role.isEmpty || (depth > 0 && role == kAXWindowRole) { return }
             if depth > 0 && !["AXGroup", "AXSplitGroup", "AXScrollArea", "AXLayoutArea"].contains(role) {
-                let name = label(item)
+                guard let name = safeLabel(item, role: role) else { return }
                 let value = string(item, kAXValueAttribute, limit: 500)
                 let press = canPress(item, role)
                 let edit = canEdit(item, role)
                 let scroll = canScroll(item, role)
                 if (press || edit || scroll || !name.isEmpty || !value.isEmpty) && belongs(item, to: root) {
-                    let ref = String(controls.count + 1)
+                    let ref = String(items.count + 1)
                     if press || edit || scroll { controls[ref] = Target(element: item, root: id, role: role, label: name) }
                     items.append(["ref": ref, "role": role, "name": name, "value": value,
                                   "press": press, "edit": edit, "scroll": scroll])
                 }
             }
-            if !limited {
-                let descendants = children(item)
-                for child in descendants {
-                    if limited { break }
-                    walk(child, depth: depth + 1)
-                }
-                if descendants.count == 150 { limited = true }
+            let descendants = children(item, max: 151)
+            if descendants.count > 150 { truncated = true }
+            for child in descendants.prefix(150) {
+                if limited { break }
+                walk(child, depth: depth + 1)
             }
         }
         walk(root.handle, depth: 0)
-        return ["controls": items, "truncated": limited]
+        return ["controls": items, "truncated": limited || truncated]
     }
 
     func handle(_ q: Message) -> Message {
@@ -206,7 +207,7 @@ final class AccessibilityBridge {
         defer { controls.removeAll() }
         guard let ref = q["ref"] as? String, let target = controls[ref], target.root == id,
               belongs(target.element, to: root), string(target.element, kAXRoleAttribute) == target.role,
-              !secure(target.element, role: target.role), label(target.element) == target.label,
+              safeLabel(target.element, role: target.role) == target.label,
               !timeUp, !Self.isLocked() else { return ["error": "stale"] }
         let result: AXError
         switch operation {

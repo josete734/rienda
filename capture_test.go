@@ -1,12 +1,63 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/draw"
+	"image/jpeg"
 	"strings"
 	"testing"
 	"time"
 )
+
+func BenchmarkPrepareFrame1080p(b *testing.B) {
+	var src bytes.Buffer
+	if err := jpeg.Encode(&src, image.NewRGBA(image.Rect(0, 0, 1920, 1080)), nil); err != nil {
+		b.Fatal(err)
+	}
+	data := base64.StdEncoding.EncodeToString(src.Bytes())
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := prepareFrame(data, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestCropUsesSelectedPixelsAndDropsMetadata(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 41, 39))
+	draw.Draw(src, image.Rect(16, 16, 41, 39), image.White, image.Point{}, draw.Src)
+	var frame bytes.Buffer
+	if err := jpeg.Encode(&frame, src, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Insert a JPEG comment after SOI. It must not be forwarded.
+	comment := "private metadata"
+	raw := append([]byte{0xff, 0xd8, 0xff, 0xfe, 0, byte(len(comment) + 2)}, comment...)
+	raw = append(raw, frame.Bytes()[2:]...)
+	out, err := prepareFrame(base64.StdEncoding.EncodeToString(raw), map[string]string{
+		"x": "21", "y": "19", "width": "20", "height": "20",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := base64.StdEncoding.DecodeString(out["image"].(string))
+	if err != nil || bytes.Contains(data, []byte(comment)) {
+		t.Fatal("invalid JPEG or leaked comment", err)
+	}
+	crop, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil || crop.Bounds().Size() != image.Pt(20, 20) {
+		t.Fatal("wrong crop bounds", err)
+	}
+	for _, p := range []image.Point{{0, 0}, {19, 19}} {
+		if r, g, b, _ := crop.At(p.X, p.Y).RGBA(); min(r, g, b) < 0xf000 {
+			t.Fatal("wrong crop origin or padding", p)
+		}
+	}
+}
 
 func TestImageGrantAndMCPContent(t *testing.T) {
 	h, c, key, _ := testHub(t)
@@ -307,13 +358,12 @@ func TestVisualPickerScopeAndStop(t *testing.T) {
 
 func TestImageIdleExpiry(t *testing.T) {
 	h, c, _, _ := testHub(t)
-	now := time.Now()
-	h.now = func() time.Time { return now }
+	advance := manualClock(h)
 	r, _ := h.request(c, "Read graph", "visual")
 	if err := h.approve(input{Ticket: h.session.Ticket, Mode: "visual", Source: "still", Image: practiceFrame(true)}, false); err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(idleLifetime)
+	advance(idleLifetime)
 	if out, err := h.screenshot(t.Context(), c.ID, map[string]string{"request_id": r["request_id"].(string)}); err != fault("closed") || out != nil {
 		t.Fatal("expired image")
 	}
@@ -322,8 +372,7 @@ func TestLongWindowImagesAndTimedVisualGrants(t *testing.T) {
 	for _, mode := range []string{"visual", "control"} {
 		t.Run(mode, func(t *testing.T) {
 			h, c, _, _ := testHub(t)
-			now := time.Now()
-			h.now = func() time.Time { return now }
+			advance := manualClock(h)
 			h.cfg.Preferences.UntilStopped = true
 			r, e := h.requestWithImages(c, "Read the lamp", mode, true)
 			if e != nil {
@@ -341,7 +390,7 @@ func TestLongWindowImagesAndTimedVisualGrants(t *testing.T) {
 				t.Fatal(e)
 			}
 			for range 2 {
-				now = now.Add(12 * time.Hour)
+				advance(12 * time.Hour)
 				_, e = h.screenshot(t.Context(), c.ID, map[string]string{"request_id": r["request_id"].(string)})
 				if mode == "visual" && e != fault("closed") || mode == "control" && e != nil {
 					t.Fatal("unexpected capture lifetime", e)

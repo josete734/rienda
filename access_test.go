@@ -43,7 +43,7 @@ func (d *fakeDriver) call(ctx context.Context, q nativeCall) (nativeResponse, er
 	return nativeResponse{}, errors.New("unknown action")
 }
 
-func testHub(t *testing.T) (*hub, credential, string, *fakeDriver) {
+func testHub(t testing.TB) (*hub, credential, string, *fakeDriver) {
 	t.Helper()
 	cfg, _ := loadConfig("")
 	cfg.Preferences.Device = "Test device"
@@ -55,7 +55,15 @@ func testHub(t *testing.T) (*hub, credential, string, *fakeDriver) {
 	}
 	return h, c, raw, d
 }
-func offer(t *testing.T, h *hub, c credential, mode string) (string, string) {
+
+// Tests advance the hub clock without sleeping or changing native timeouts.
+func manualClock(h *hub) func(time.Duration) {
+	now := h.now()
+	h.now = func() time.Time { return now }
+	return func(by time.Duration) { now = now.Add(by) }
+}
+
+func offer(t testing.TB, h *hub, c credential, mode string) (string, string) {
 	t.Helper()
 	o, err := h.request(c, "Check the notes", mode)
 	if err != nil {
@@ -72,13 +80,57 @@ func offer(t *testing.T, h *hub, c credential, mode string) (string, string) {
 	}
 	return id, ticket
 }
-func grant(t *testing.T, h *hub, c credential, mode string) string {
+func grant(t testing.TB, h *hub, c credential, mode string) string {
 	t.Helper()
 	id, ticket := offer(t, h, c, mode)
 	if e := h.decide(ticket, "1", mode); e != nil {
 		t.Fatal(e)
 	}
 	return id
+}
+
+func BenchmarkReadControls(b *testing.B) {
+	for _, mode := range []string{"read", "control"} {
+		b.Run(mode, func(b *testing.B) {
+			h, c, _, d := testHub(b)
+			id := grant(b, h, c, mode)
+			controls := make([]control, 200)
+			for i := range controls {
+				controls[i] = control{Role: "text", Name: "Task description", Value: "Revisar el presupuesto", Ref: "field", Edit: true}
+			}
+			d.read = func(context.Context) (nativeResponse, error) {
+				return nativeResponse{Controls: controls}, nil
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := h.operate(b.Context(), c.ID, id, "read", "", ""); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestControlSnapshotBoundsAndReferences(t *testing.T) {
+	h, c, _, d := testHub(t)
+	id := grant(t, h, c, "control")
+	controls := make([]control, maxControls+2)
+	controls[0] = control{Role: "secure", Ref: "hidden", Edit: true}
+	controls[maxControls] = control{Role: "text", Ref: "last", Edit: true, Name: " A\nB\u200bC ", Value: strings.Repeat("ñ", 499) + "🙂X"}
+	controls[maxControls+1] = control{Role: "button", Ref: "truncated", Press: true}
+	d.read = func(context.Context) (nativeResponse, error) { return nativeResponse{Controls: controls}, nil }
+	out, err := h.operate(t.Context(), c.ID, id, "read", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := out["controls"].([]control)
+	if len(rows) != maxControls || out["truncated"] != true || len(h.session.Refs) != 1 {
+		t.Fatal("invalid control or reference count")
+	}
+	last := rows[len(rows)-1]
+	if last.Name != "A B C" || last.Value != strings.Repeat("ñ", 499)+"🙂" || h.session.Refs[last.Ref].Ref != "last" {
+		t.Fatal("text or reference changed during filtering")
+	}
 }
 
 func TestOwnerControlsTargetAndMode(t *testing.T) {
@@ -126,8 +178,7 @@ func TestUntilStoppedWindow(t *testing.T) {
 	for _, mode := range []string{"read", "control"} {
 		t.Run(mode, func(t *testing.T) {
 			h, c, _, _ := testHub(t)
-			now := time.Now()
-			h.now = func() time.Time { return now }
+			advance := manualClock(h)
 			p := h.cfg.Preferences
 			if p.UntilStopped || p.Minutes != 5 {
 				t.Fatal("default changed")
@@ -137,13 +188,13 @@ func TestUntilStoppedWindow(t *testing.T) {
 				t.Fatal(e)
 			}
 			id := grant(t, h, c, mode)
-			now = now.Add(30 * 24 * time.Hour)
+			advance(30 * 24 * time.Hour)
 			h.tick()
 			s, _ := h.status(c.ID, id, false)
 			if s["state"] != "ready" || s["until_stopped"] != true || s["idle_expires_at"] != nil || s["expires_at"] != nil {
 				t.Fatal("wrong MCP lifetime")
 			}
-			if h.session.operationTimeout(now) != operationLimit {
+			if h.session.operationTimeout(h.now()) != operationLimit {
 				t.Fatal("unbounded native call")
 			}
 			read, e := h.operate(t.Context(), c.ID, id, "read", "", "")
@@ -155,7 +206,7 @@ func TestUntilStoppedWindow(t *testing.T) {
 			if mode == "read" && e != fault("read_only") || mode == "control" && e != nil {
 				t.Fatal("incorrect permissions", e)
 			}
-			now = now.Add(24 * time.Hour)
+			advance(24 * time.Hour)
 			if h.snapshot(true)["session"].(object)["untilStopped"] != true {
 				t.Fatal("phone shows an expiry")
 			}
@@ -170,20 +221,19 @@ func TestUntilStoppedWindow(t *testing.T) {
 
 func TestUntilStoppedBoundaries(t *testing.T) {
 	h, c, _, _ := testHub(t)
-	now := time.Now()
-	h.now = func() time.Time { return now }
+	advance := manualClock(h)
 	id := grant(t, h, c, "read")
 	p := h.cfg.Preferences
 	p.UntilStopped = true
 	if err := h.configure(p); err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(idleLifetime)
+	advance(idleLifetime)
 	if st, _ := h.status(c.ID, id, false); st["state"] != "closed" {
 		t.Fatal("existing timed grant was extended")
 	}
 	_, ticket := offer(t, h, c, "control")
-	now = now.Add(requestLifetime)
+	advance(requestLifetime)
 	if err := h.decide(ticket, "1", "control"); err != fault("expired") {
 		t.Fatal("pending request survived", err)
 	}
@@ -273,8 +323,7 @@ func TestExpiration(t *testing.T) {
 	for _, test := range []string{"pending", "idle", "absolute", "denied", "revoked", "settings", "pause", "disconnect", "native error"} {
 		t.Run(test, func(t *testing.T) {
 			h, c, raw, d := testHub(t)
-			instant := time.Now()
-			h.now = func() time.Time { return instant }
+			advance := manualClock(h)
 			id, ticket := offer(t, h, c, "control")
 			if test != "pending" && test != "denied" {
 				if e := h.decide(ticket, "1", "control"); e != nil {
@@ -283,19 +332,19 @@ func TestExpiration(t *testing.T) {
 			}
 			switch test {
 			case "pending":
-				instant = instant.Add(requestLifetime)
+				advance(requestLifetime)
 			case "idle":
-				instant = instant.Add(idleLifetime - time.Second)
+				advance(idleLifetime - time.Second)
 				_, _ = h.status(c.ID, id, false)
-				instant = instant.Add(time.Second)
+				advance(time.Second)
 			case "absolute":
 				for range 4 {
-					instant = instant.Add(time.Minute)
+					advance(time.Minute)
 					if _, e := h.operate(t.Context(), c.ID, id, "read", "", ""); e != nil {
 						t.Fatal(e)
 					}
 				}
-				instant = instant.Add(time.Minute)
+				advance(time.Minute)
 			case "denied":
 				if e := h.decide(ticket, "", "deny"); e != nil {
 					t.Fatal(e)
@@ -531,15 +580,14 @@ func TestUnansweredRequestIsNotAnExpiredGrant(t *testing.T) {
 	}{{false, "unanswered"}, {true, "expired"}} {
 		h, c, _, _ := testHub(t)
 		h.cfg.Preferences.Minutes = 2
-		instant := time.Now()
-		h.now = func() time.Time { return instant }
+		advance := manualClock(h)
 		_, ticket := offer(t, h, c, "read")
 		if tc.granted {
 			if e := h.decide(ticket, "1", "read"); e != nil {
 				t.Fatal(e)
 			}
 		}
-		instant = instant.Add(requestLifetime)
+		advance(requestLifetime)
 		h.tick()
 		if h.session != nil || h.logbook[0].Kind != tc.want {
 			t.Fatalf("granted=%v logged %q", tc.granted, h.logbook[0].Kind)

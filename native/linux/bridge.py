@@ -37,13 +37,19 @@ def string(ptr, limit=500):
         free(ptr)
 
 
-def states(node, *ids):
-    bits = Ref(get_states(node))
-    return bool(bits) and all(contains(bits.ptr, value) for value in ids)
+class StateSet(Ref):
+    """Keep one AT-SPI state snapshot per node, never across requests."""
+    def __init__(self, node):
+        super().__init__(get_states(node))
+
+    def has(self, *ids):
+        return bool(self) and all(contains(self.ptr, value) for value in ids)
 
 
-def children(node, limit):
-    for index in range(min(limit, child_count(node, None))):
+def children(node, limit, count=None):
+    if count is None:
+        count = child_count(node, None)
+    for index in range(min(limit, count)):
         child = Ref(child_at(node, index, None))
         if child:
             yield index, child
@@ -76,7 +82,7 @@ def locked():
 
 
 def list_windows():
-    global windows, controls
+    global windows
     previous = {(ref.ptr, pid, title): token for token, (ref, pid, title) in windows.items()}
     roots, found = {}, []
     controls.clear()
@@ -90,7 +96,9 @@ def list_windows():
         if not label:
             continue
         for _, item in children(app.ptr, 32):
-            if role(item.ptr, None) not in (23, 69) or not states(item.ptr, 25):
+            if time.monotonic() > until:
+                break
+            if role(item.ptr, None) not in (23, 69) or not StateSet(item.ptr).has(25):
                 continue
             title = attr(item.ptr)
             pid = process_id(item.ptr, None)
@@ -117,8 +125,8 @@ def action(node):
     return None
 
 
-def scrollbar(node):
-    if not states(node, 8, 24, 25, 29):  # enabled, sensitive, showing, vertical
+def scrollbar(node, states):
+    if not states.has(8, 24, 25, 29):  # enabled, sensitive, showing, vertical
         return None
     iface = Ref(get_value(node))
     if not iface:
@@ -134,28 +142,31 @@ def inspect(root, token):
     result = []
     visited = set()
     limited = False
+    truncated = False
 
     def walk(item, path):
-        nonlocal limited
+        nonlocal limited, truncated
         if limited or time.monotonic() > until or len(visited) >= 600 or len(result) >= 200:
             limited = True
             return
-        if len(path) > 24 or item.ptr in visited:
+        if len(path) > 24:
+            truncated = True
+            return
+        if item.ptr in visited:
             return
         visited.add(item.ptr)
         code = role(item.ptr, None)
         if code <= 0 or code in (40, 60) or path and code in (16, 23, 69):
             return
         label = attr(item.ptr)
-        role_label = string(role_name(item.ptr, None), 48)
-        sensitive = any(part in label.lower() for part in ("password", "passcode", "contraseña", "one-time code"))
-        if sensitive:
+        lower = label.lower()
+        if any(part in lower for part in ("password", "passcode", "contraseña", "one-time code")):
             return
-        if path and states(item.ptr, 25):
-            enabled = states(item.ptr, 8, 24)
+        if path and (states := StateSet(item.ptr)).has(25):
+            enabled = states.has(8, 24)
             clickable = enabled and code in (7, 43, 44, 62) and bool(action(item.ptr))
-            writable = enabled and code in (61, 79) and states(item.ptr, 7) and bool(Ref(get_edit(item.ptr)))
-            scroll = enabled and code == 48 and bool(scrollbar(item.ptr))
+            writable = enabled and code in (61, 79) and states.has(7) and bool(Ref(get_edit(item.ptr)))
+            scroll = enabled and code == 48 and bool(scrollbar(item.ptr, states))
             value = ""
             if code in (61, 79, 94):
                 desc = Ref(get_text_iface(item.ptr))
@@ -164,17 +175,21 @@ def inspect(root, token):
                     if count > 0:
                         value = string(get_text(desc.ptr, 0, count, None))
             if clickable or writable or scroll or label or value:
-                cid = str(len(controls) + 1)
+                role_label = string(role_name(item.ptr, None), 48)
+                cid = str(len(result) + 1)
                 if clickable or writable or scroll:
                     controls[cid] = (token, path, item, code, label)
                 result.append({"ref": cid, "name": label, "role": role_label,
                                "value": value, "press": clickable, "edit": writable, "scroll": scroll})
-        for i, sub in children(item.ptr, 150):
-            if limited:
-                break
+        count = child_count(item.ptr, None)
+        if count > 150:
+            truncated = True
+        for i, sub in children(item.ptr, 150, count):
             walk(sub, path + (i,))
+            if limited:
+                return
     walk(root, ())
-    return {"controls": result, "truncated": limited}
+    return {"controls": result, "truncated": limited or truncated}
 
 
 def request(q):
@@ -194,7 +209,7 @@ def request(q):
         return {"error": "closed"}
     root, pid, title = windows[token]
     clear_cache(root.ptr)
-    if (not states(root.ptr, 25) or process_id(root.ptr, None) != pid or
+    if (not StateSet(root.ptr).has(25) or process_id(root.ptr, None) != pid or
             attr(root.ptr) != title or role(root.ptr, None) not in (23, 69)):
         return {"error": "closed"}
     if q["op"] == "read":
@@ -210,14 +225,16 @@ def request(q):
         if not current or role(current.ptr, None) in (16, 23, 40, 60, 69):
             return {"error": "stale"}
     node = current.ptr
-    if (node != original.ptr or role(node, None) != code or attr(node) != label
-            or not states(node, 8, 24, 25) or time.monotonic() > until):
+    if node != original.ptr or role(node, None) != code or attr(node) != label:
+        return {"error": "stale"}
+    states = StateSet(node)
+    if not states.has(8, 24, 25) or time.monotonic() > until:
         return {"error": "stale"}
     if q["op"] == "press" and code in (7, 43, 44, 62):
         handler = action(node)
         ok = handler and activate(handler[0].ptr, handler[1], None)
     elif q["op"] == "scroll" and code == 48 and q.get("value") in ("up", "down"):
-        bar = scrollbar(node)
+        bar = scrollbar(node, states)
         if not bar:
             return {"error": "unsupported"}
         iface, low, high = bar
@@ -225,7 +242,7 @@ def request(q):
         step = max(min_step(iface.ptr, None), (high - low) / 10)
         value = current + (step if q["value"] == "down" else -step)
         ok = set_val(iface.ptr, min(high, max(low, value)), None)
-    elif q["op"] == "fill" and code in (61, 79) and states(node, 7):
+    elif q["op"] == "fill" and code in (61, 79) and states.has(7):
         iface = Ref(get_edit(node))
         ok = iface and set_text(iface.ptr, q.get("value", "").encode(), None)
     else:

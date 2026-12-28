@@ -68,8 +68,11 @@ public class NativeSmoke
                 }
                 if (key == "") throw new Exception("Fixture not found by UI Automation");
                 var capture = adapter.Handle(new Map { { "op","screenshot" }, { "window",key } });
-                if (!capture.ContainsKey("image") || !((string)capture["image"]).StartsWith("/9j/"))
-                    throw new Exception("Window capture failed");
+                if (!capture.ContainsKey("image")) throw new Exception("Window capture failed");
+                byte[] jpeg = Convert.FromBase64String((string)capture["image"]);
+                if (jpeg.Length < 4 || jpeg[0] != 0xff || jpeg[1] != 0xd8 ||
+                    jpeg[jpeg.Length - 2] != 0xff || jpeg[jpeg.Length - 1] != 0xd9)
+                    throw new Exception("Invalid JPEG or trailing buffer contents");
                 var controls = Read(adapter, key);
                 var button = controls.Find(x => (string)x["name"] == "Light" && (bool)x["press"]);
                 if (button == null) throw new Exception("Missing button");

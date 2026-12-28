@@ -107,18 +107,24 @@ func persist(path string, cfg configuration) error {
 }
 
 func short(s string, max int) string {
-	var b strings.Builder
-	for _, c := range s {
-		if max <= 0 {
-			break
+	// Most labels need no changes. Only scan for a rune boundary if the
+	// byte length could exceed the limit, and release long backing strings.
+	if len(s) > max {
+		for i := range s {
+			if max <= 0 {
+				s = strings.Clone(s[:i])
+				break
+			}
+			max--
 		}
-		if unicode.Is(unicode.Cf, c) || unicode.IsControl(c) {
-			c = ' '
-		}
-		b.WriteRune(c)
-		max--
 	}
-	return strings.TrimSpace(b.String())
+	s = strings.Map(func(c rune) rune {
+		if unicode.Is(unicode.Cf, c) || unicode.IsControl(c) {
+			return ' '
+		}
+		return c
+	}, s)
+	return strings.TrimSpace(s)
 }
 func labelOK(s string, max int) bool {
 	return utf8.ValidString(s) && s != "" && s == short(s, max)

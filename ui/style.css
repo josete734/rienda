@@ -22,7 +22,6 @@
   --ok-lamp: #279661;
   --ok-bg: #e9f4e9;
   --danger: #c3332c;
-  --warn: #955015;
   --shadow: 0 1px 2px #19160c09,0 1px 4px #19160c04;
   --raised: 0 2px 6px #1514090b,0 0 0 1px #1514090c;
   --nav: 216px;
@@ -65,7 +64,6 @@
   --ok-lamp: light-dark(#279661,#65cd91);
   --ok-bg: light-dark(#e6f2e7,#203428);
   --danger: light-dark(#bd382b,#ff8076);
-  --warn: light-dark(#905526,#ffb369);
 }
 * {
   box-sizing: border-box;
@@ -690,8 +688,7 @@ nav small {
 .footnote,
 .notice p,
 .steps p,
-.mode-detail p,
-.field small {
+.mode-detail p {
   font-size: 13px;
   line-height: 1.45;
   color: var(--secondary);
@@ -763,7 +760,6 @@ nav small {
 }
 .page-description {
   margin: 0 0 24px;
-  align-items: center;
 }
 .page-description p {
   max-width: 470px;

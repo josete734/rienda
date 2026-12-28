@@ -29,8 +29,8 @@ func tool(name, description string, fields ...string) toolSpec {
 	props := object{}
 	required := []string{}
 	for _, field := range fields {
-		if strings.HasSuffix(field, "?") {
-			field = strings.TrimSuffix(field, "?")
+		if before, ok := strings.CutSuffix(field, "?"); ok {
+			field = before
 		} else {
 			required = append(required, field)
 		}

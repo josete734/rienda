@@ -35,7 +35,8 @@ internal sealed class AccessibilityBridge
         uint pid;
         if (hwnd == IntPtr.Zero || IsIconic(hwnd) || GetWindowThreadProcessId(hwnd, out pid) == 0 ||
             pid != root.Pid || Locked()) return Error("closed");
-        int w = (int)info.BoundingRectangle.Width, h = (int)info.BoundingRectangle.Height;
+        var bounds = info.BoundingRectangle;
+        int w = (int)bounds.Width, h = (int)bounds.Height;
         if (w < 1 || h < 1 || w > 8192 || h > 8192 || (long)w * h > 24000000) return Error("capture_unavailable");
         using (var original = new Bitmap(w, h, PixelFormat.Format24bppRgb))
         {
@@ -48,14 +49,20 @@ internal sealed class AccessibilityBridge
             if (Locked() || IsIconic(hwnd) || GetWindowThreadProcessId(hwnd, out pid) == 0 || pid != root.Pid ||
                 root.Window.Current.NativeWindowHandle != info.NativeWindowHandle ||
                 Text(root.Window.Current.Name, 160) != root.Title) return Error("closed");
-            double scale = Math.Min(1.0, 1920.0 / Math.Max(w,h));
+            if (w <= 1920 && h <= 1920) return EncodeJpeg(original);
+            double scale = 1920.0 / Math.Max(w, h);
             using (var scaled = new Bitmap(original, Math.Max(1, (int)(w * scale)), Math.Max(1, (int)(h * scale))))
-            using (var bytes = new MemoryStream())
-            {
-                scaled.Save(bytes, ImageFormat.Jpeg);
-                if (bytes.Length > 3145728) return Error("capture_unavailable");
-                return new Map { { "image", Convert.ToBase64String(bytes.ToArray()) } };
-            }
+                return EncodeJpeg(scaled);
+        }
+    }
+
+    private static Map EncodeJpeg(Bitmap image)
+    {
+        using (var bytes = new MemoryStream())
+        {
+            image.Save(bytes, ImageFormat.Jpeg);
+            if (bytes.Length > 3 * 1024 * 1024) return Error("capture_unavailable");
+            return new Map { { "image", Convert.ToBase64String(bytes.GetBuffer(), 0, (int)bytes.Length) } };
         }
     }
 
@@ -78,7 +85,7 @@ internal sealed class AccessibilityBridge
     private readonly TreeWalker walker = TreeWalker.ControlViewWalker;
     private readonly Stopwatch clock = new Stopwatch();
     private int visited;
-    private bool limited;
+    private bool limited, truncated;
     internal static bool Locked()
     {
         IntPtr desktop = OpenInputDesktop(0, false, 1);
@@ -109,26 +116,28 @@ internal sealed class AccessibilityBridge
         var list = new List<Map>();
         var condition = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window);
         var all = AutomationElement.RootElement.FindAll(TreeScope.Children, condition);
-        int self = Process.GetCurrentProcess().Id;
+        int self;
+        using (var process = Process.GetCurrentProcess()) self = process.Id;
         foreach (AutomationElement element in all)
         {
             if (clock.ElapsedMilliseconds > 5200 || list.Count >= 80) break;
             try
             {
                 var info = element.Current;
-                if (info.IsOffscreen || info.ProcessId <= 0 || info.ProcessId == self ||
+                int pid = info.ProcessId;
+                if (info.IsOffscreen || pid <= 0 || pid == self ||
                     info.NativeWindowHandle == 0 || !info.IsEnabled) continue;
                 string title = Text(info.Name, 160);
                 if (String.IsNullOrWhiteSpace(title)) continue;
                 string name;
-                using (var app = Process.GetProcessById(info.ProcessId)) name = app.ProcessName + ".exe";
+                using (var app = Process.GetProcessById(pid)) name = app.ProcessName + ".exe";
                 string id = Guid.NewGuid().ToString("N");
                 foreach (var old in windows)
                 {
-                    if (old.Value.Pid == info.ProcessId && old.Value.Title == title &&
+                    if (old.Value.Pid == pid && old.Value.Title == title &&
                         Automation.Compare(element, old.Value.Window)) { id = old.Key; break; }
                 }
-                next[id] = new Root { Window = element, Pid = info.ProcessId, Title = title };
+                next[id] = new Root { Window = element, Pid = pid, Title = title };
                 list.Add(new Map { { "id", id }, { "app", name }, { "title", title } });
             }
             catch (Exception) { /* A closed or inaccessible window is not a candidate. */ }
@@ -166,7 +175,7 @@ internal sealed class AccessibilityBridge
 
     private void Walk(AutomationElement node, string id, List<Map> output, int depth)
     {
-        if (depth > 25) return;
+        if (depth > 25) { truncated = true; return; }
         if (++visited > 600 || output.Count >= 200 || clock.ElapsedMilliseconds > 5200) { limited = true; return; }
         var state = node.Current;
         var role = state.ControlType;
@@ -177,10 +186,11 @@ internal sealed class AccessibilityBridge
             string label = Text(state.Name, 160);
             string value = "";
             object pattern;
-            bool press = state.IsEnabled && CanInvoke(role) &&
+            bool enabled = state.IsEnabled;
+            bool press = enabled && CanInvoke(role) &&
                 (node.TryGetCurrentPattern(InvokePattern.Pattern, out pattern) ||
                  node.TryGetCurrentPattern(TogglePattern.Pattern, out pattern));
-            bool scroll = state.IsEnabled && node.TryGetCurrentPattern(ScrollPattern.Pattern, out pattern) &&
+            bool scroll = enabled && node.TryGetCurrentPattern(ScrollPattern.Pattern, out pattern) &&
                 ((ScrollPattern)pattern).Current.VerticallyScrollable;
             bool edit = false;
             if ((role == ControlType.Edit || role == ControlType.Document) &&
@@ -188,13 +198,13 @@ internal sealed class AccessibilityBridge
             {
                 var field = (ValuePattern)pattern;
                 value = Text(field.Current.Value, 500);
-                edit = role == ControlType.Edit && state.IsEnabled && !field.Current.IsReadOnly;
+                edit = role == ControlType.Edit && enabled && !field.Current.IsReadOnly;
             }
             else if (role == ControlType.Document && node.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
                 value = Text(((TextPattern)pattern).DocumentRange.GetText(500), 500);
             if (label.Length != 0 || value.Length != 0 || press || edit || scroll)
             {
-                string key = (controls.Count + 1).ToString();
+                string key = (output.Count + 1).ToString();
                 if (press || edit || scroll)
                     controls[key] = new Target { Node = node, Window = id, Label = label, Role = role };
                 output.Add(new Map { { "ref", key }, { "role", role.ProgrammaticName.Replace("ControlType.", "") },
@@ -205,7 +215,7 @@ internal sealed class AccessibilityBridge
         int n = 0;
         for (var child = walker.GetFirstChild(node); child != null; child = walker.GetNextSibling(child))
         {
-            if (++n > 150) { limited = true; break; }
+            if (++n > 150) { truncated = true; break; }
             Walk(child, id, output, depth + 1);
             if (limited) break;
         }
@@ -231,10 +241,10 @@ internal sealed class AccessibilityBridge
             {
                 var output = new List<Map>();
                 controls.Clear();
-                limited = false;
+                limited = truncated = false;
                 visited = 0;
                 Walk(root.Window, id, output, 0);
-                return new Map { { "controls", output }, { "truncated", limited } };
+                return new Map { { "controls", output }, { "truncated", limited || truncated } };
             }
             Target target;
             if (!controls.TryGetValue(Get(q, "ref"), out target) || target.Window != id) return Error("stale");

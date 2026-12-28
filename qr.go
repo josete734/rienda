@@ -25,7 +25,7 @@ func qrData(value string) string {
 	}
 	blocks := [][]byte{b[:68], b[68:136], b[136:205], b[205:]}
 	var payload []byte
-	for i := 0; i < 69; i++ {
+	for i := range 69 {
 		for _, part := range blocks {
 			if i < len(part) {
 				payload = append(payload, part[i])
@@ -35,7 +35,7 @@ func qrData(value string) string {
 	for i, part := range blocks {
 		blocks[i] = qrParity(part)
 	}
-	for i := 0; i < 18; i++ {
+	for i := range 18 {
 		for _, part := range blocks {
 			payload = append(payload, part[i])
 		}
@@ -48,7 +48,7 @@ func qrData(value string) string {
 			dark[y][x] = ink
 		}
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		set(i, 6, i%2 == 0)
 		set(6, i, i%2 == 0)
 	}

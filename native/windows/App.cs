@@ -18,6 +18,7 @@ internal sealed class RiendaHost : ApplicationContext
     private readonly Process core = new Process();
     private readonly StreamWriter input;
     private readonly object gate = new object();
+    private readonly JavaScriptSerializer encoder = new JavaScriptSerializer { MaxJsonLength = 8388608 };
     private readonly ToolStripItem open, pause, quit;
     private static string language = "auto";
     private string phase = "idle";
@@ -96,7 +97,7 @@ internal sealed class RiendaHost : ApplicationContext
     private void Write(Map value)
     {
         lock (gate) {
-            try { input.WriteLine(new JavaScriptSerializer { MaxJsonLength = 8388608 }.Serialize(value)); }
+            try { input.WriteLine(encoder.Serialize(value)); }
             catch (IOException) { }
             catch (ObjectDisposedException) { }
         }
