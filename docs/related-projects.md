@@ -26,6 +26,6 @@ These projects explore different parts of the problem. The descriptions follow t
 
 ## Why this design
 
-Rienda keeps six MCP operations and uses a separate owner interface for approval. When an agent connects, it cannot enumerate windows. The owner selects a target, can reduce the requested permission and can stop access. On the first run, both the simulated agent and a real MCP client can test the same approval flow with a practice light.
+Rienda exposes ten MCP operations and uses a separate owner interface for approval. When an agent connects, it cannot enumerate windows. The owner selects a target, can reduce the requested permission and can stop access. On the first run, both the simulated agent and a real MCP client can test the same approval flow with a practice light.
 
 This choice limits compatibility with software that does not expose useful accessible controls. It also leaves out always-on desktop streaming and unattended global input. We want missing capabilities to be apparent to the person granting access. See the [security model](../SECURITY.md) for cases where window-level consent alone is insufficient.

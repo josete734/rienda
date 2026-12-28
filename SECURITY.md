@@ -12,12 +12,19 @@ Use [GitHub private vulnerability reporting](https://github.com/josete734/rienda
 
 - A client authenticates to `/mcp` using a dedicated bearer key. It can ask for one task at a time. It cannot list your windows, select one, grant itself access, pair a phone or administer agents.
 - The owner reviews the task on the desktop or a paired phone. Only the owner interface obtains the approval ticket. The agent gets a separate request ID. Selecting the practice window requires no native window enumeration.
-- A grant identifies a single window and permission level. New grants require another decision. A request expires after two minutes. Access lasts up to 2, 5, 10 or 15 minutes. A successful read or action resets a two-minute inactivity timer within that limit. Polling does not renew access.
-- Read-only results omit actionable references. In control mode the agent receives temporary references to supported buttons and editable controls. A new snapshot or dispatched change invalidates previous references. Adapters keep native handles on the desktop and recheck the selected target.
+- A grant identifies a window, display or still image and a permission level. New grants require another decision. A request expires after two minutes. Access lasts up to 2, 5, 10 or 15 minutes. A successful read or action resets a two-minute inactivity timer within that limit. Polling does not renew access.
+- Read-only results omit actionable references. In control mode the agent receives temporary references to supported buttons, scroll areas and editable controls. A new snapshot or dispatched change invalidates previous references. Adapters keep native handles on the desktop and recheck the selected target.
 - **Stop**, **Pause**, revocation and expiry block subsequent actions and discard late results. The OS may already have dispatched an operation. Rienda cannot roll back a click or guarantee cancellation inside another application. Verify outcomes before retrying.
 - On macOS and Windows, locking the computer, putting it to sleep or switching user ends the current grant and refuses new requests. Unlocking accepts requests again without restoring any grant. A pause chosen by the owner stays in place.
 - The built-in practice run uses no agent and no real window. A request from a real agent ends it.
 - The task text is the agent's stated intent. Rienda does not interpret it or prove actions match it. Treat an agent request and all shared content as untrusted. A document can contain instructions intended to mislead a model.
+
+## Screenshots
+
+- Only the local panel can approve images. A paired phone can decline requests or stop access. Visual mode grants no control access. Adding screenshots to a window grant requires a separate checkbox.
+- **Pixels are unredacted.** Accessibility filtering cannot protect the contents of a photo. A full screen can include alerts, other windows and private data. Prefer a still whenever possible. Review the entire source and keep credentials out of view.
+- Live access allows repeated screenshots until the grant expires. On Windows and Linux the browser maintains a local video track while choosing or sharing a live source. Only one image per agent request is delivered. macOS uses ScreenCaptureKit. Windows uses PrintWindow for captures paired with accessible control.
+- The reviewed still remains in memory for the session. Rienda re-encodes pixels as JPEG, without saving a file or attaching it to Activity. The client and model provider may retain their own copy. Stopping cannot recall earlier results.
 
 ## Where data goes
 

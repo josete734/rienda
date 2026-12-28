@@ -26,6 +26,6 @@ Estos proyectos exploran otras partes del problema. Las descripciones siguen su 
 
 ## Por qué este diseño
 
-Rienda se queda en seis operaciones MCP y usa una interfaz aparte para aprobar. Al conectarse, un agente no puede listar las ventanas. La persona elige el destino, puede reducir el permiso solicitado y puede detener el acceso. En el primer uso, tanto la prueba simulada como un cliente MCP real recorren los mismos pasos de aprobación con una luz de prueba.
+Rienda ofrece diez operaciones MCP y usa una interfaz aparte para aprobar. Al conectarse, un agente no puede listar las ventanas. La persona elige el destino, puede reducir el permiso solicitado y puede detener el acceso. En el primer uso, tanto la prueba simulada como un cliente MCP real recorren los mismos pasos de aprobación con una luz de prueba.
 
 Esta decisión limita la compatibilidad con programas que no ofrecen controles accesibles útiles. También deja fuera la transmisión continua del escritorio y la entrada global sin supervisión. Preferimos que quien concede el acceso vea qué falta. El [modelo de seguridad](../SECURITY.es.md) explica los casos en los que aprobar una ventana no basta.
