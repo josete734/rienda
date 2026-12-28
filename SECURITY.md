@@ -56,3 +56,7 @@ Configuration directories are `~/Library/Application Support` on macOS, `%AppDat
 - Known password fields and some sensitive apps are filtered. Labels, titles and control metadata are supplied by applications, vary across languages and can be missing or wrong. Ordinary text containing a secret can be read. Avoid sensitive applications entirely.
 - A window may display a different document under the same title, switch tabs or present changing content. A control may invoke external effects, including sending, deleting or purchasing. Stay present, use read-only where possible and stop before changing the contents of a shared window.
 - Lock detection depends on the platform and desktop session. On Linux, logind may be absent or unable to report the lock state. There, pause or quit before leaving the device. Never run Rienda elevated.
+
+## Background tasks on macOS
+
+[Rienda Tasks](docs/tasks.md) runs as a separate stdio MCP server. Clients with access to your account’s queue can inspect and cancel jobs, see report previews and start Shortcuts you approved. The Shortcut allowlist starts empty. Review each Shortcut’s permissions and effects before adding it. Locking the screen, stopping window access or quitting Rienda leaves the queue active. To cancel all jobs and stop the queue, choose **Background tasks → Pause all**.

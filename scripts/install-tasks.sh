@@ -1,5 +1,5 @@
 #!/bin/bash
-# Optional user-local command, separate from the signed desktop application.
+# Optional standalone build for developers who do not use the packaged CLI.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
@@ -21,9 +21,6 @@ mkdir -p "$base/bin" "$base/libexec" "$data"
 [[ -e "$data/shortcuts.json" ]] || (set -C; printf '{}\n' > "$data/shortcuts.json")
 stage=$(mktemp -d "$base/libexec/.rienda-tasks.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
-mkdir -p "$stage/native/mac" "$stage/native/windows"
-cp native/mac/Info.plist "$stage/native/mac/"
-cp native/windows/rienda.manifest "$stage/native/windows/"
 go build -trimpath -buildvcs=false -o "$stage/rienda-tasks" ./cmd/rienda-tasks
 go test -c -trimpath -buildvcs=false -o "$stage/suite" .
 xcrun swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx14.0" cmd/rienda-tasks/Report.swift -o "$stage/report"

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -651,13 +652,18 @@ func TestStartupFailuresAreDistinct(t *testing.T) {
 	}
 }
 
-// The native packages carry their own copy of the version.
+// Check the manifests from this build even when the suite is run from a
+// read-only app bundle with no source checkout.
+//
+//go:embed native/mac/Info.plist native/windows/rienda.manifest
+var packageManifests embed.FS
+
 func TestPackagedVersionsMatch(t *testing.T) {
 	for file, want := range map[string]string{
 		"native/mac/Info.plist":          "<key>CFBundleShortVersionString</key><string>" + version + "</string>",
 		"native/windows/rienda.manifest": `name="Rienda" version="` + version + `.0"`,
 	} {
-		data, e := os.ReadFile(file)
+		data, e := packageManifests.ReadFile(file)
 		if e != nil || !strings.Contains(string(data), want) {
 			t.Errorf("%s does not declare %s (%v)", file, version, e)
 		}

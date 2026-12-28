@@ -17,6 +17,11 @@ if [[ "${1:-}" = --release ]]; then
   # In the release workflow, verify the mounted signed package itself first.
   spctl --assess --type execute -v "$app"
 fi
+for tool in rienda-tasks report suite; do
+  for arch in arm64 x86_64; do lipo "$app/Contents/Helpers/$tool" -verify_arch "$arch"; done
+  codesign --verify --strict "$app/Contents/Helpers/$tool"
+done
+python3 tests/tasks_smoke.py "$app/Contents/Helpers/rienda-tasks"
 xcrun swiftc -swift-version 5 -parse-as-library tests/WebPanel.swift -o dist/WebPanel
 python3 tests/release_smoke.py "$app/Contents/MacOS/rienda-core"
 dist/WebPanel "$app/Contents/MacOS/rienda-core"

@@ -47,12 +47,13 @@ final class PipeWriter {
     }
 }
 
-final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
+final class DesktopHost: NSObject, NSApplicationDelegate, NSWindowDelegate, ObservableObject {
     @Published var phase = "idle"
     @Published private var language = "auto"
     private var core: Process?
     private var writer: PipeWriter?
     private var window: NSWindow?
+    private var taskWindow: NSWindow?
     private var navigation: LocalNavigation?
     private var closing = false
     private let worker = DispatchQueue(label: "app.rienda.accessibility", qos: .userInitiated, autoreleaseFrequency: .workItem)
@@ -205,6 +206,26 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
 
     func refresh() { writer?.send(["op": "open"]) }
 
+    @MainActor func showTasks() {
+        if taskWindow == nil {
+            let panel = NSWindow(contentViewController: NSHostingController(rootView: TaskPanel(host: self)))
+            panel.title = "Rienda Tasks"
+            panel.isReleasedWhenClosed = false
+            panel.delegate = self
+            panel.setContentSize(NSSize(width: 640, height: 480))
+            panel.center()
+            taskWindow = panel
+        }
+        NSApp.activate()
+        taskWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if let closing = notification.object as? NSWindow, closing === taskWindow {
+            taskWindow = nil
+        }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         show()
         return true
@@ -279,9 +300,12 @@ struct TrayView: View {
             Button { host.show() } label: {
                 Label(host.label("Open Rienda", "Abrir Rienda"), systemImage: "macwindow").frame(maxWidth: .infinity)
             }.controlSize(.large).buttonStyle(.borderedProminent).tint(Color(red: 0.89, green: 0.27, blue: 0.1))
+            Button { host.showTasks() } label: {
+                Label(host.label("Background tasks", "Tareas en segundo plano"), systemImage: "checklist")
+            }.buttonStyle(.plain)
             if host.phase != "paused" {
                 Button(role: .destructive) { host.pause() } label: {
-                    Label(host.label("Stop and pause", "Detener y pausar"), systemImage: "stop.circle")
+                    Label(host.label("Stop sharing and pause", "Detener y pausar acceso"), systemImage: "stop.circle")
                 }.buttonStyle(.plain)
             }
             Divider()

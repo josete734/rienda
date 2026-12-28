@@ -57,3 +57,7 @@ La configuración está en `~/Library/Application Support` en macOS, en `%AppDat
 - Se filtran los campos de contraseña reconocibles y algunas aplicaciones sensibles. Las etiquetas, los títulos y los demás datos de los controles los aporta cada aplicación, cambian según el idioma y pueden faltar o ser incorrectos. Un texto normal que contenga un secreto se puede leer. No compartas aplicaciones sensibles.
 - Una ventana puede mostrar otro documento con el mismo título, cambiar de pestaña o de contenido. Un control puede tener efectos externos, como enviar, borrar o comprar. No te alejes, usa solo lectura siempre que puedas y detén el acceso antes de cambiar el contenido de una ventana compartida.
 - Detectar el bloqueo depende del sistema y de la sesión gráfica. En Linux, logind puede no estar o no informar del bloqueo. En ese caso, pausa Rienda o sal de ella antes de dejar el equipo. No ejecutes nunca Rienda con privilegios de administrador.
+
+## Tareas en segundo plano en macOS
+
+[Rienda Tasks](docs/tasks.es.md) usa un servidor MCP por stdio independiente. Cada cliente con acceso a la cola de tu cuenta puede consultar y cancelar encargos, ver las vistas previas de informes e iniciar Atajos que hayas autorizado. La lista de Atajos está vacía de inicio. Comprueba los permisos y efectos de cada Atajo antes de añadirlo. Bloquear la pantalla, detener el acceso a ventanas o salir de Rienda deja la cola activa. Para cancelar los encargos y detener la cola, elige **Tareas en segundo plano → Pausar todo**.

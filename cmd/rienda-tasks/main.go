@@ -13,7 +13,8 @@ import (
 	"syscall"
 )
 
-const usage = "rienda-tasks list | run checks | run report < note.txt | run NAME | jobs | status ID | stop ID | pdf ID | preview ID | pause | resume | --stdio"
+const version = "0.4.0"
+const usage = "rienda-tasks list | run checks | run report < note.txt | run NAME | jobs | status ID | stop ID | pdf ID | preview ID | pause | resume | --stdio | --version"
 
 type object = map[string]any
 
@@ -26,6 +27,10 @@ func main() {
 }
 
 func run() error {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("Rienda Tasks", version)
+		return nil
+	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return err
