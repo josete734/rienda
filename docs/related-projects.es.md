@@ -2,7 +2,7 @@
 
 [English](related-projects.md)
 
-Dar herramientas de escritorio a un agente ya es posible. Rienda se centra en una pregunta más pequeña: cuando el agente quiere actuar, ¿puede una persona, desde el equipo o desde un móvil vinculado, tomar una decisión clara y limitada en el tiempo sobre una sola ventana?
+Rienda conecta un agente con las aplicaciones de tu ordenador. Desde el equipo o un móvil vinculado eliges qué ventana puede usar, qué le permites hacer y cuándo cortar el acceso.
 
 Estos proyectos exploran otras partes del problema. Las descripciones siguen su propia documentación. No hemos auditado su seguridad ni probado todas sus funciones.
 

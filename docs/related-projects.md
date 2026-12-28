@@ -2,7 +2,7 @@
 
 [Español](related-projects.es.md)
 
-Giving an agent desktop tools is already possible. Rienda focuses on a smaller question. When the agent asks to act, can a person on the computer or a paired phone make a clear, time-limited choice about exactly one window?
+Rienda connects an agent to your desktop apps. From the host or a paired phone, you choose which window the agent can use, what it can do there and when to stop access.
 
 These projects explore different parts of the problem. The descriptions follow their own documentation. We have not independently audited their security or tested all their features.
 

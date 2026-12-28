@@ -1,49 +1,32 @@
-<p align="center">
-  <img src="assets/rienda.png" width="92" alt="">
-</p>
+<h1 align="center">Deja los clics a tu agente de IA.</h1>
 
-<h1 align="center">Rienda</h1>
-<p align="center"><strong>Tu agente puede ver la pantalla. Tú decides qué puede hacer.</strong></p>
 <p align="center">
-  <a href="https://github.com/josete734/rienda/releases/latest">Descargar</a> ·
-  <a href="README.md">English</a> ·
-  <a href="docs/clients.es.md">Conectar un agente</a> ·
-  <a href="SECURITY.es.md">Seguridad</a> ·
-  <a href="CONTRIBUTING.es.md">Compilar</a>
+  <strong>Con Rienda, tu agente puede usar las aplicaciones de tu ordenador.</strong><br>
+  Le dices qué necesitas y autorizas una ventana. El agente escribe, pulsa botones, se desplaza y comprueba el resultado.
 </p>
 
 <p align="center">
-  <a href="https://github.com/josete734/rienda/actions/workflows/checks.yml"><img alt="Desktop checks" src="https://github.com/josete734/rienda/actions/workflows/checks.yml/badge.svg"></a>
-  <a href="https://github.com/josete734/rienda/releases/latest"><img alt="GitHub release" src="https://img.shields.io/github/v/release/josete734/rienda?color=cb481d"></a>
-  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-285846"></a>
+  <a href="#instalar"><strong>Descargar</strong></a> &nbsp;·&nbsp;
+  <a href="docs/clients.es.md">Conectar un agente</a> &nbsp;·&nbsp;
+  <a href="#trabajar-desde-otro-equipo">Acceso remoto</a> &nbsp;·&nbsp;
+  <a href="README.md"><strong>English</strong></a>
 </p>
 
-![Vista previa de una captura antes de compartirla con T3 Code](docs/vision-es.png)
+![Rienda en macOS. Un cliente MCP escribe «Revisar el presupuesto» en Faro, pulsa Añadir y comprueba que la lista tiene tres tareas.](docs/rienda-es.gif)
 
-**Rienda conecta tu escritorio con un agente [MCP](https://modelcontextprotocol.io/).** Puedes enseñarle un gráfico, pedirle que localice una opción o darle permiso para corregir un campo. Tú eliges la fuente, el tiempo y si puede actuar.
+<p align="center"><sub>Sesión MCP real en un Mac mini. Faro es una <a href="tests/Faro.swift">app de ejemplo</a> con datos ficticios. <a href="docs/clients.es.md#reproducir-la-demo">Reproducir la demo</a></sub></p>
 
-El panel funciona en macOS, Windows y Linux. Conecta T3 Code, Codex, Claude Code u otro cliente por HTTP o stdio. No necesitas una cuenta de Rienda ni una extensión. El cliente de IA puede enviar lo compartido a su proveedor.
+Rienda es un servidor [MCP](https://modelcontextprotocol.io/) de código abierto para **macOS, Windows y Linux**. Conecta [Codex](docs/clients.es.md#codex), [Claude Code](docs/clients.es.md#claude-code), [T3 Code](docs/clients.es.md#t3-code) u otro cliente compatible por HTTP o stdio. Funciona en tu equipo sin cuenta de Rienda.
 
-## Prueba una tarea
+## Qué puedes encargarle
 
-| Pídele al agente | Tú decides | Qué recibe |
-| --- | --- | --- |
-| «¿Qué día aumentó más la distancia?» | Comparte una foto del gráfico. | Una imagen fija y los recortes que pida. |
-| «Compara el diseño antes y después de cambiar el tamaño» | Autoriza capturas en directo de una ventana o pantalla. | Una imagen por petición durante la sesión. |
-| «Localiza la opción de exportación» | Elige la ventana y solo lectura. | Los controles accesibles y sus valores. |
-| «Enciende la luz y comprueba el resultado» | Concede control en la ventana de prueba. | Puede buscar el interruptor, pulsarlo y verificar el cambio. |
+- **Organizar un proyecto.** «Añade “Revisar el presupuesto” si falta. Comprueba que no se ha duplicado».
+- **Corregir un borrador.** «Corrige la errata del título, deja el resto como está y léeme cómo queda».
+- **Revisar una lista larga.** «Recorre las tareas de la lista y dime cuáles no tienen fecha de entrega».
 
-### Lo que recibe el modelo
+Elige una ventana y concede **Solo lectura** o **Leer y controlar**. El agente trabaja con los controles accesibles de la aplicación y puede comprobar cada cambio antes de continuar. Pulsa **Detener** en cualquier momento para cortar el acceso.
 
-Estas imágenes salieron de dos llamadas reales a `screenshot` con datos de ejemplo. La primera muestra la semana completa. En la segunda se ve el salto de **14 a 32 km** entre el viernes y el sábado.
-
-| Imagen compartida · 1080 × 520 | Recorte · 412 × 352 |
-| --- | --- |
-| ![Siete días de trayectos en bici](docs/grafico.jpg) | ![Detalle de viernes a domingo](docs/detalle.jpg) |
-
-En **Ejemplos** hay seis tareas listas para copiar. [Ver el flujo MCP y los argumentos de las diez herramientas](docs/clients.es.md#secuencia-de-herramientas).
-
-## Descargar e instalar
+## Instalar
 
 | Sistema | Descarga | Primer inicio |
 | --- | --- | --- |
@@ -56,56 +39,50 @@ En **Ejemplos** hay seis tareas listas para copiar. [Ver el flujo MCP y los argu
 
 En Windows y Linux el panel se abre en el navegador. Si cierras la pestaña, Rienda sigue activa. Para volver, usa la bandeja del sistema en Windows o abre Rienda de nuevo en Linux. Para cerrar el servicio elige **Ajustes → Salir de Rienda**.
 
-## Primera prueba
+## Pruébalo con tu agente
 
-1. Abre Rienda y pulsa **Probar**. Acepta la solicitud simulada y verás encenderse una luz. En este paso no interviene ningún agente. Pulsa **Terminar prueba**.
-2. En **Conectar agente**, elige T3 Code, Codex, Claude Code u otro cliente y crea la conexión. Copia los datos en sus ajustes de MCP. Guarda la clave como secreto en el cliente. Solo podrás copiarla en ese momento.
-3. Abre una sesión nueva con tu agente y pídele lo siguiente.
+1. Abre **Conectar agente**, elige tu cliente y [configura MCP](docs/clients.es.md). Guarda la clave como secreto en el cliente. Rienda solo la muestra una vez.
+2. Abre una sesión nueva con tu agente y pega este encargo.
 
-   > Usa Rienda para encender la luz de prueba. Solicita permiso de control, espera a que yo elija la ventana, comprueba que la luz está encendida y finaliza el acceso.
+   > Usa Rienda para pedir control de la ventana de prueba. Escribe «Todo listo» en Note, vuelve a leer y pulsa Light si está apagada. Comprueba el texto y la luz y cierra el acceso.
 
-4. En Rienda pulsa **Usar la ventana de prueba → Permitir**. El agente podrá actuar sobre la lámpara sin enumerar tus aplicaciones.
+3. Pulsa **Usar la ventana de prueba → Permitir**. La nota y la luz son parte de Rienda. Tus ventanas reales quedan fuera de la prueba.
 
-Para probar con una aplicación real, abre una nota sin datos sensibles y pide al agente que la lea. Pulsa **Elegir ventana**, selecciona la nota y deja el permiso en **Solo lectura**.
-
-## Quién puede hacer qué
-
-| Elige una ventana | Sigue la sesión |
+| Tú autorizas una ventana | El agente hace el trabajo |
 | --- | --- |
-| ![Notas seleccionada en solo lectura](docs/revisar.png) | ![Actividad, capturas entregadas y botón Detener](docs/sharing-es.png) |
+| ![Permiso de lectura y control de la ventana de prueba](docs/revisar.png) | ![Luz encendida, nota Todo listo, botón Detener y actividad reciente](docs/sharing-es.png) |
 
 <details>
-<summary>Ver el inicio y los seis ejemplos</summary>
+<summary>Ver el inicio y los seis encargos que puedes copiar</summary>
 
-![Pantalla de inicio](docs/inicio.png)
-![Ejemplos de tareas para copiar](docs/examples-es.png)
+![Conexión, duración y permisos de solo lectura](docs/inicio.png)
+![Encargos para copiar en el agente](docs/examples-es.png)
 
 </details>
 
-**Las imágenes se autorizan en el ordenador.** Puedes pegar o elegir una imagen, o seleccionar una fuente para previsualizarla. Por defecto se comparte una sola imagen. Si eliges **Capturas en directo**, el agente podrá pedir imágenes nuevas hasta que se cierre la sesión. En pantalla completa se pueden ver avisos, contraseñas y otras ventanas. Cierra el contenido privado antes de compartir.
+## Trabajar desde otro equipo
 
-En modo visual el agente solo recibe imágenes. Para actuar, debe solicitar una ventana en modo de control. En macOS y Windows también puedes marcar la casilla de capturas de esa ventana. El móvil puede detener las sesiones visuales y rechazar solicitudes.
+Abre Rienda donde tienes las aplicaciones y conecta el agente del otro ordenador por [HTTPS en tu red privada de Tailscale](docs/clients.es.md#desde-otro-equipo-o-desde-el-móvil). Si vinculas el móvil, puedes elegir ventanas, aprobar solicitudes y detener el acceso a distancia.
 
-Cada agente tiene una clave revocable que solo funciona en el equipo local o en la red privada, según lo que elijas al crearla. El servidor MCP escucha en `http://127.0.0.1:47822/mcp`. Con la clave, un agente puede solicitar acceso. Tú decides si lo concedes y qué compartes. Solo puede haber una solicitud o sesión a la vez.
+- **Duración de la ventana.** Por defecto son 5 minutos, con cierre tras 2 minutos de inactividad. Antes de autorizar, elige **∞ → Hasta que lo detengas** para quitar ambos límites en las próximas ventanas. El agente puede cerrar el acceso al terminar.
+- **Vinculación del móvil.** Dura 8 horas por defecto. Marca **Hasta desvincular** antes de generar el QR para mantenerla. Cerrar la pestaña conserva el vínculo. Las solicitudes y los QR sin usar caducan en 2 minutos.
+- **Bloqueo del equipo.** En macOS y Windows corta el acceso a la ventana y la vinculación sin límite. Salir de Rienda también cierra ambos. En Linux la detección de bloqueo depende del escritorio. Detén el acceso antes de ausentarte.
 
-- **Solo lectura** impide pulsar botones, desplazar contenido o editar texto. Puedes reducir una petición de control a lectura.
-- **Duración máxima** permite elegir 2, 5, 10 o 15 minutos. El acceso termina antes si transcurren dos minutos sin operaciones correctas en la ventana.
-- **Detener** cierra el permiso actual. **Pausar** también bloquea nuevas solicitudes. Ninguna de las dos acciones revierte lo que ya se envió a la aplicación.
-- **Bloquear el equipo** en macOS o Windows corta el acceso y rechaza solicitudes nuevas. Al desbloquearlo se vuelven a aceptar, salvo que hubieras pausado Rienda tú.
-- **Las solicitudes sin respuesta** caducan a los dos minutos. El panel indica qué agente pedía permiso, y Actividad lo registra, para que puedas decirle que lo intente de nuevo. En macOS, el panel se mantiene por encima de las demás ventanas mientras haya una solicitud en espera.
-- **Acceso remoto** viene desactivado. Si ya tienes Tailscale, puedes habilitar MCP por HTTPS en tu red privada y vincular el móvil por QR para revisar solicitudes. El panel de administración permanece en el ordenador.
-- **Actividad** guarda en memoria los últimos eventos sin los títulos de las ventanas ni el texto de los campos.
+## Compatibilidad
 
-## Compatibilidad y límites
+Rienda usa Accesibilidad en macOS, UI Automation en Windows y AT-SPI en Linux. La app tiene que exponer los controles que quieres usar. Algunos juegos, lienzos y ventanas con privilegios pueden quedar fuera. El agente carece de ratón y teclado globales y de acceso a la terminal a través de Rienda.
 
-Rienda trabaja con los controles que cada aplicación expone a las tecnologías de asistencia. Los juegos, lienzos y algunos componentes personalizados pueden no devolver contenido útil. El modo visual permite inspeccionarlos. El control requiere elementos accesibles. No hay ratón ni teclado global, comandos ni acceso al sistema de archivos.
+**Las imágenes son opcionales.** En macOS y Windows puedes permitir también capturas de la ventana elegida. El modo independiente Solo imágenes conserva su límite de tiempo y permite compartir una imagen revisada o una fuente en directo sin dar control. Consulta [las diez herramientas MCP](docs/clients.es.md#secuencia-de-herramientas).
 
-**Un botón puede producir efectos fuera de la ventana elegida.** Evita compartir terminales, contraseñas, chats privados, compras o ajustes de administrador. Lee el [modelo de seguridad](SECURITY.es.md) antes de conceder control.
+<details>
+<summary>Requisitos del sistema y privacidad</summary>
 
-- **macOS** usa Accesibilidad. Para compartir ventanas reales, concede tú el permiso en Ajustes del Sistema. Para capturas nativas también necesitas Grabación de pantalla. Compartir una imagen desde un archivo no requiere ese permiso.
-- **Windows** usa UI Automation y .NET Framework 4.8 con tu usuario habitual. Las ventanas protegidas o abiertas como administrador pueden no estar disponibles.
-- **Linux** usa AT-SPI 2 con Python 3.9 o posterior del sistema, `libatspi.so.0` y `xdg-open`. El resultado depende del escritorio, del bus de accesibilidad y de cada aplicación. Para las capturas usa el selector de pantalla del navegador o pega una imagen.
+- **macOS** requiere Accesibilidad para ventanas reales y Grabación de pantalla para capturas nativas. Concede tú los permisos en Ajustes del Sistema.
+- **Windows** usa .NET Framework 4.8 como usuario normal.
+- **Linux** necesita un escritorio gráfico con AT-SPI 2, Python 3.9+ del sistema, `libatspi.so.0` y `xdg-open`. Para tareas visuales, usa el selector del navegador o pega una imagen.
 
-La aplicación y su documentación están en español e [inglés](README.md). Tu cliente MCP o tu modelo pueden enviar el contenido compartido a su proveedor. Revisa sus condiciones y usa un perfil de escritorio aparte para experimentar.
+Cada agente tiene una clave revocable para acceso local o de red privada. La dirección MCP local es `http://127.0.0.1:47822/mcp`. Mantén las claves y las ventanas sensibles fuera del alcance del agente. Una acción puede tener efectos fuera de la ventana. Detener no deshace un clic ya enviado. El cliente puede enviar al proveedor del modelo la información compartida.
 
-[Guía de clientes y red privada](docs/clients.es.md) · [Compilar y colaborar](CONTRIBUTING.es.md) · [Licencia MIT](LICENSE) · [Otros proyectos y decisiones de diseño](docs/related-projects.es.md)
+</details>
+
+[Seguridad](SECURITY.es.md) · [Compilar y probar](CONTRIBUTING.es.md) · [Decisiones de diseño](docs/related-projects.es.md) · [Licencia MIT](LICENSE)
