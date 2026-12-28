@@ -44,13 +44,7 @@ jobs:
         shell: bash
         run: |
           go version
-          test -z "$(gofmt -l *.go scripts/*.go)"
-          go vet ./...
-          go test -count=1 -cover ./...
-          node --check ui/app.js
-          node --check ui/vision.js
-          node --check ui/strings.js
-          node tests/strings.cjs
+          ./scripts/check.sh
       - name: Check for data races
         if: runner.os == 'Linux'
         run: go test -race -count=2 ./...
@@ -66,12 +60,15 @@ jobs:
           dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/linux_smoke.py
       - name: Package Linux x64 and arm64
         if: runner.os == 'Linux'
+        env:
+          RIENDA_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           ./scripts/package-linux.sh amd64
           ./scripts/package-linux.sh arm64
           for pkg in dist/*.deb; do dpkg-deb --info "$pkg"; done
           tar -xzf dist/Rienda-Linux-amd64.tar.gz
           ./Rienda/rienda --version
+          dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/release_smoke.py ./Rienda/rienda
       - name: Build Windows and exercise an isolated Windows Forms fixture
         if: runner.os == 'Windows'
         env:

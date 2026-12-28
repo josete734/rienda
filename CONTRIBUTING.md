@@ -7,24 +7,24 @@ Start with a small change that you can test using synthetic data. Report securit
 ## Layout
 
 - The Go standard library implements the permission state machine in `access.go`, credential storage in `config.go`, the MCP endpoint in `mcp.go` and the separate web interfaces in `http.go`.
-- `bridge.go` carries a small newline-delimited JSON protocol over private process pipes. `native/` contains the macOS Accessibility, Windows UI Automation and Linux AT-SPI adapters. Keep native handles and selectors out of MCP responses.
+- `bridge.go` carries newline-delimited JSON over private process pipes. Each build uses one adapter from `native/` for the host desktop. Swift calls macOS Accessibility, C# calls Windows UI Automation and Python calls AT-SPI on Linux. Keep native handles and selectors out of MCP responses.
 - `ui/` is the shared panel. Assets are embedded at compile time. Every text needs English and Spanish, which `tests/strings.cjs` checks. The menu bar and tray texts live in `native/`. No JS package installation is required.
 - User documentation exists in both languages. Files ending in `.es.md` are the Spanish versions. Update both in the same change.
 - `network.go` owns the optional foreground Tailscale Serve route. `qr.go` generates pairing codes locally. `scripts/art.go` renders the knot artwork.
 
 ## Local checks
 
-Use Go 1.24 or newer. The JS syntax checks use an existing Node installation. On a platform supporting the Go race detector, run these checks from the repository root.
+Use Go 1.24 or newer and Node. From the repository root, run the same checks as CI (use Git Bash on Windows). Run the second command on platforms that support the Go race detector.
 
 ```sh
-gofmt -l *.go scripts/*.go
-go vet ./...
-go test -count=1 -cover ./...
+./scripts/check.sh
 go test -race -count=2 ./...
-node --check ui/app.js
-node --check ui/vision.js
-node --check ui/strings.js
-node tests/strings.cjs
+```
+
+With ShellCheck, actionlint and jscpd on your PATH, `./scripts/check.sh --audit` also checks shell scripts, workflows and duplicated blocks in tracked source files. To measure allocations for 200 controls and a synthetic 1080p JPEG, run the following command on the same machine before and after a change.
+
+```sh
+go test -run '^$' -bench 'ReadControls|PrepareFrame' -benchmem -count=3 .
 ```
 
 The opt-in test below creates an in-memory fixture with a fake desktop, a time-limited local panel and no access to real applications. Open the first local URL in a disposable browser profile. It contains a single-use dashboard code. Do not copy the log into an issue. The fixture exits after four minutes or when you quit from Settings.

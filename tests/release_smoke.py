@@ -1,4 +1,4 @@
-"""Exercise a downloaded package on an empty hosted desktop. Never use personal data."""
+"""Exercise a desktop package on an empty hosted runner. Never use personal data."""
 import json
 import os
 from pathlib import Path
@@ -57,7 +57,11 @@ def exercise(link, fixture):
 
     assert rpc("initialize", protocolVersion="2025-11-25",
                clientInfo={"name": "release-test", "version": "1"}, capabilities={})["serverInfo"]["name"] == "rienda"
-    assert len(rpc("tools/list")["tools"]) == 10
+    names = [entry["name"] for entry in rpc("tools/list")["tools"]]
+    assert len(names) == len(set(names)) and set(names) == {
+        "request_access", "access_status", "read_window", "find_controls", "wait_for_change",
+        "set_text", "press", "scroll", "screenshot", "end_access",
+    }
 
     def tool(name, **args):
         reply = rpc("tools/call", name=name, arguments=args)
@@ -96,19 +100,27 @@ def exercise(link, fixture):
         shot = rpc("tools/call", name="screenshot", arguments=scope)
         assert not shot["isError"] and shot["content"][1]["mimeType"] == "image/jpeg"
         assert shot["content"][1]["data"].startswith("/9j/") and "image" not in shot["structuredContent"]
-    controls = tool("read_window", **scope)["controls"]
-    button = next(c for c in controls if c.get("name") == "Light" and c.get("press"))
+    match = tool("find_controls", **scope, query="Light")
+    button = next(c for c in match["controls"] if c.get("name") == "Light" and c.get("press"))
     tool("press", **scope, ref=button["ref"])
     assert rpc("tools/call", name="press", arguments={**scope, "ref": button["ref"]})["isError"]
-    controls = tool("read_window", **scope)["controls"]
+    if fixture:
+        controls = tool("read_window", **scope)["controls"]
+    else:
+        change = tool("wait_for_change", **scope, revision=match["revision"])
+        assert change["changed"]
+        controls = change["controls"]
     entry = next(c for c in controls if c.get("edit") and (not fixture or c.get("value") == "Draft"))
     tool("set_text", **scope, ref=entry["ref"], text="Ready")
     if fixture:
         assert fixture.wait(timeout=6) == 0, "Actions did not reach GTK"
     else:
-        controls = tool("read_window", **scope)["controls"]
-        assert controls[0]["value"] == "Ready" and controls[1]["value"] == "on"
+        values = {c["name"]: c["value"] for c in tool("read_window", **scope)["controls"]}
+        assert values["Note"] == "Ready" and values["Light"] == "on"
     assert tool("end_access", **scope)["state"] == "closed"
+    denied = rpc("tools/call", name="screenshot", arguments=scope)
+    assert denied["isError"] and denied["structuredContent"]["error"] == "closed"
+    assert all(part["type"] != "image" for part in denied["content"])
     panel("revoke", id=agent["id"])
     post(MCP, token, {}, 401)
     panel("quit")

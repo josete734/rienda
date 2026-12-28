@@ -7,24 +7,24 @@ Empieza por un cambio pequeño que puedas probar con datos ficticios. Informa de
 ## Estructura
 
 - La lógica usa solo la biblioteca estándar de Go. Los permisos están en `access.go`, las claves en `config.go`, el servidor MCP en `mcp.go` y las interfaces web en `http.go`.
-- `bridge.go` transmite un protocolo sencillo de líneas JSON por tuberías privadas entre procesos. `native/` contiene los adaptadores de Accesibilidad en macOS, UI Automation en Windows y AT-SPI en Linux. Los identificadores nativos no deben aparecer en las respuestas MCP.
+- `bridge.go` transmite líneas JSON por tuberías privadas entre procesos. Cada paquete usa un solo adaptador de `native/` para su escritorio. Swift llama a Accesibilidad en macOS, C# a UI Automation en Windows y Python a AT-SPI en Linux. Los identificadores nativos no deben aparecer en las respuestas MCP.
 - `ui/` es el panel compartido y se incluye en el ejecutable al compilar. Cada texto necesita español e inglés, y `tests/strings.cjs` lo comprueba. Los textos de la barra de menús y de la bandeja están en `native/`. No hace falta instalar paquetes de JS.
 - La documentación de usuario está en los dos idiomas. Los archivos terminados en `.es.md` son la versión en español. Actualiza ambos en el mismo cambio.
 - `network.go` gestiona la ruta opcional de Tailscale Serve. `qr.go` genera en local los códigos de vinculación. `scripts/art.go` dibuja el nudo.
 
 ## Comprobaciones locales
 
-Usa Go 1.24 o posterior y una instalación de Node que ya tengas. Desde la raíz del repositorio, en un sistema compatible con el detector de carreras de Go, ejecuta:
+Usa Go 1.24 o posterior y Node. Desde la raíz del repositorio puedes ejecutar las mismas comprobaciones que GitHub (en Windows, usa Git Bash). El segundo comando requiere un sistema compatible con el detector de carreras de Go.
 
 ```sh
-gofmt -l *.go scripts/*.go
-go vet ./...
-go test -count=1 -cover ./...
+./scripts/check.sh
 go test -race -count=2 ./...
-node --check ui/app.js
-node --check ui/vision.js
-node --check ui/strings.js
-node tests/strings.cjs
+```
+
+Si tienes ShellCheck, actionlint y jscpd en tu PATH, `./scripts/check.sh --audit` también revisa los scripts de shell, los flujos de GitHub y los bloques duplicados en el código versionado. Para medir las asignaciones de memoria con 200 controles y un JPEG de prueba a 1080p, ejecuta el siguiente comando en el mismo equipo antes y después de un cambio.
+
+```sh
+go test -run '^$' -bench 'ReadControls|PrepareFrame' -benchmem -count=3 .
 ```
 
 La prueba siguiente es opcional. Crea en memoria un escritorio simulado y un panel local temporal, sin acceso a aplicaciones reales. Abre la primera dirección local en un perfil desechable del navegador. Contiene un código de un solo uso, así que no copies el registro en una incidencia. La prueba termina a los cuatro minutos o al salir desde Ajustes.

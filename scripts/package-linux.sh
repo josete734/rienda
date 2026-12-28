@@ -29,7 +29,7 @@ Priority: optional
 Depends: python3 (>= 3.9), libatspi2.0-0 | libatspi2.0-0t64, xdg-utils
 Homepage: https://github.com/josete734/rienda
 Description: Share a single application window with an MCP client
- Approve time-limited, accessible desktop actions locally or from a paired phone.
+ Approve desktop actions for a fixed duration or until stopped, locally or from a paired phone.
 CONTROL
   dpkg-deb --root-owner-group --build "$root" "dist/Rienda-Linux-$arch.deb"
 fi

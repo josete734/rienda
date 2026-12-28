@@ -1,4 +1,4 @@
-// Exercise the UI embedded in a published core. The test owns the pipes and
+// Exercise the UI embedded in a packaged core. The test owns the pipes and
 // supplies no native desktop adapter. All actions stay in the practice window.
 import AppKit
 import Foundation
@@ -16,11 +16,11 @@ struct WebPanel {
         Task { @MainActor in
             do {
                 try await run()
-                print("Published WebKit panel: loaded, approved practice, toggled lamp, stopped, changed theme and language.")
+                print("WebKit panel: approved practice, toggled lamp, stopped, changed duration, theme and language.")
                 exit(0)
             } catch {
                 // A failed navigation may carry the launch ticket in its URL.
-                print("Published panel test failed at \(stage).")
+                print("WebKit panel test failed at \(stage).")
                 exit(1)
             }
         }
@@ -85,6 +85,16 @@ struct WebPanel {
         try await wait("practice light off", "document.querySelector('.lamp:not(.lit)')")
         try await click("stop")
         try await wait("session stopped", "!document.querySelector('.lamp')")
+        try await click("limit-open")
+        try await click("confirm")
+        try await wait("unlimited selected", "state.preferences.untilStopped")
+        try await click("practice")
+        try await click("allow-practice")
+        try await wait("open practice", "state.session?.untilStopped && document.querySelector('.lamp.lit')")
+        try await click("stop")
+        try await wait("open practice stopped", "!state.session")
+        try await click("limit-5")
+        try await wait("timer restored", "!state.preferences.untilStopped && state.preferences.minutes === 5")
         try await click("nav-settings")
         try await click("theme-dark")
         try await wait("dark theme", "document.documentElement.dataset.theme === 'dark'")
