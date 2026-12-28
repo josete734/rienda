@@ -27,7 +27,7 @@ func newPipe(in io.Reader, out io.Writer, event func(string)) *pipeBridge {
 func (b *pipeBridge) listen() {
 	defer close(b.closed)
 	scan := bufio.NewScanner(b.in)
-	scan.Buffer(make([]byte, 8192), 2<<20)
+	scan.Buffer(make([]byte, 8192), 8<<20)
 	for scan.Scan() {
 		var response nativeResponse
 		if json.Unmarshal(scan.Bytes(), &response) != nil {

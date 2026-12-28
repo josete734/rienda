@@ -20,6 +20,11 @@ type linuxBridge struct {
 	pipe *pipeBridge
 }
 
+func (d *linuxBridge) checkLock(ctx context.Context) bool {
+	r, err := d.call(ctx, nativeCall{Op: "check_lock"})
+	return err == nil && r.Error == ""
+}
+
 func (d *linuxBridge) close() {
 	d.mu.Lock()
 	defer d.mu.Unlock()

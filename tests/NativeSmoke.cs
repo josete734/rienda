@@ -67,6 +67,9 @@ public class NativeSmoke
                         if ((string)item["title"] == Title) key = (string)item["id"];
                 }
                 if (key == "") throw new Exception("Fixture not found by UI Automation");
+                var capture = adapter.Handle(new Map { { "op","screenshot" }, { "window",key } });
+                if (!capture.ContainsKey("image") || !((string)capture["image"]).StartsWith("/9j/"))
+                    throw new Exception("Window capture failed");
                 var controls = Read(adapter, key);
                 var button = controls.Find(x => (string)x["name"] == "Light" && (bool)x["press"]);
                 if (button == null) throw new Exception("Missing button");

@@ -114,8 +114,12 @@ func (a *application) handler(kind surface, origin string) http.Handler {
 		header.Set("Referrer-Policy", "no-referrer")
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("X-Frame-Options", "DENY")
-		header.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'")
-		header.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), display-capture=()")
+		header.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'")
+		capture := "()"
+		if kind == ownerUI {
+			capture = "(self)"
+		}
+		header.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), display-capture="+capture)
 		if !strings.EqualFold(r.Host, expected) || r.URL.RawQuery != "" || r.URL.RawPath != "" ||
 			len(r.Header.Values("Origin")) > 1 || (len(r.Header.Values("Origin")) == 1 && r.Header.Get("Origin") != origin) ||
 			r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.Method != "GET" {
@@ -156,7 +160,7 @@ func (a *application) handler(kind surface, origin string) http.Handler {
 			switch path {
 			case "/index.html":
 				header.Set("Content-Type", "text/html; charset=utf-8")
-			case "/app.js", "/strings.js":
+			case "/app.js", "/strings.js", "/vision.js":
 				header.Set("Content-Type", "text/javascript; charset=utf-8")
 			case "/style.css":
 				header.Set("Content-Type", "text/css")
@@ -184,7 +188,15 @@ func (a *application) handler(kind surface, origin string) http.Handler {
 		}
 		// Read even short authentication requests before replying. Closing a
 		// socket with client bytes still in flight can reset it on Windows.
-		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
+		limit := int64(8192)
+		if kind == ownerUI && (path == "/api/decide" || path == "/api/frame") {
+			if _, ok := a.owner(bearer(r), false); !ok {
+				w.WriteHeader(401)
+				return
+			}
+			limit = maxFrameBytes + 8192
+		}
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 		if err != nil {
 			w.WriteHeader(413)
 			return
@@ -239,6 +251,10 @@ func (a *application) handler(kind surface, origin string) http.Handler {
 }
 
 type input struct {
+	Screenshots bool        `json:"screenshots"`
+	Live        bool        `json:"live"`
+	Image       string      `json:"image"`
+	Source      string      `json:"source"`
 	ID          string      `json:"id"`
 	Name        string      `json:"name"`
 	Ticket      string      `json:"ticket"`
@@ -263,7 +279,7 @@ func (a *application) manage(ctx context.Context, action string, in input, phone
 		windows, e := h.windows(ctx, in.Ticket)
 		return object{"windows": windows}, e
 	case "decide":
-		return nil, h.decide(in.Ticket, in.Window, in.Mode)
+		return nil, h.approve(in, phone)
 	case "stop":
 		h.stop("stopped")
 		return nil, nil
@@ -274,6 +290,12 @@ func (a *application) manage(ctx context.Context, action string, in input, phone
 		return nil, fault("forbidden")
 	}
 	switch action {
+	case "sources", "preview":
+		return h.visualPreview(ctx, action, in)
+	case "frame":
+		return nil, h.submitFrame(in)
+	case "stop_stream":
+		return nil, h.stopStream(in.Ticket)
 	case "add":
 		c, t, e := h.addAgent(strings.TrimSpace(in.Name), in.Remote)
 		return object{"id": c.ID, "token": t}, e

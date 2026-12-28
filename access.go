@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"sync"
 	"time"
 )
@@ -22,21 +23,23 @@ type event struct {
 	App   string `json:"app,omitempty"`
 }
 type access struct {
-	ID        string
-	Ticket    string
-	Owner     string
-	Name      string
-	Task      string
-	Requested string
-	Mode      string
-	Selection window
-	Offered   map[string]window
-	Refs      map[string]control
-	Deadline  time.Time
-	Idle      time.Time
-	Pad       pad
-	Cancel    context.CancelFunc
-	Recent    []event
+	ID          string
+	Ticket      string
+	Owner       string
+	Name        string
+	Task        string
+	Requested   string
+	WantsImages bool
+	Capture     captureState
+	Mode        string
+	Selection   window
+	Offered     map[string]window
+	Refs        map[string]control
+	Deadline    time.Time
+	Idle        time.Time
+	Pad         pad
+	Cancel      context.CancelFunc
+	Recent      []event
 }
 type hub struct {
 	mu            sync.Mutex
@@ -72,7 +75,7 @@ func newHub(cfg configuration, path string, d driver) *hub {
 // Call with the hub lock held. Never record titles, arguments, window content or keys.
 func (h *hub) log(kind, agent, app string) {
 	ev := event{h.now().UnixMilli(), kind, agent, app}
-	if s := h.session; s != nil && (kind == "read" || kind == "press" || kind == "fill" || kind == "granted" || kind == "action_failed") {
+	if s := h.session; s != nil && (kind == "images_enabled" || kind == "screenshot" || kind == "scroll" || kind == "read" || kind == "press" || kind == "fill" || kind == "granted" || kind == "action_failed") {
 		s.Recent = append([]event{ev}, s.Recent...)
 		if len(s.Recent) > 5 {
 			s.Recent = s.Recent[:5]
@@ -168,6 +171,9 @@ func (h *hub) authenticate(raw string, remote bool) (credential, bool) {
 }
 
 func (h *hub) request(c credential, task, mode string) (object, error) {
+	return h.requestWithImages(c, task, mode, false)
+}
+func (h *hub) requestWithImages(c credential, task, mode string, images bool) (object, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.expire()
@@ -177,7 +183,7 @@ func (h *hub) request(c credential, task, mode string) (object, error) {
 	if h.locked {
 		return nil, fault("locked")
 	}
-	if !labelOK(task, 140) || (mode != "read" && mode != "control") {
+	if !labelOK(task, 140) || (mode != "read" && mode != "control" && mode != "visual") {
 		return nil, fault("invalid_request")
 	}
 	if c.ID != "practice" {
@@ -210,7 +216,7 @@ func (h *hub) request(c credential, task, mode string) (object, error) {
 	}
 	s := &access{
 		ID: secret(), Ticket: secret(), Owner: c.ID, Name: c.Name,
-		Task: task, Requested: mode, Deadline: h.now().Add(requestLifetime),
+		Task: task, Requested: mode, WantsImages: images || mode == "visual", Deadline: h.now().Add(requestLifetime),
 		// An owner can choose the simulated window without enumerating real ones.
 		Offered: map[string]window{demoID: demoWindow},
 	}
@@ -227,6 +233,11 @@ func agentState(s *access) object {
 	o := object{"request_id": s.ID, "state": state, "expires_at": s.Deadline.UTC().Format(time.RFC3339)}
 	if s.Mode != "" {
 		o["mode"] = s.Mode
+		o["screenshots"] = s.Capture.Kind != ""
+		if s.Capture.Kind != "" {
+			o["source"] = s.Capture.Kind
+			o["live"] = s.Capture.Still == ""
+		}
 		o["app"] = s.Selection.App
 		o["idle_expires_at"] = s.Idle.UTC().Format(time.RFC3339)
 	}
@@ -251,7 +262,7 @@ func (h *hub) windows(ctx context.Context, ticket string) ([]window, error) {
 	h.mu.Lock()
 	h.expire()
 	s := h.session
-	if s == nil || s.Mode != "" || s.Ticket != ticket {
+	if s == nil || s.Mode != "" || s.Requested == "visual" || s.Ticket != ticket {
 		h.mu.Unlock()
 		return nil, fault("expired")
 	}
@@ -296,6 +307,10 @@ func (h *hub) windows(ctx context.Context, ticket string) ([]window, error) {
 // A human must select a target we actually offered for the current ticket.
 // The approval ticket and the agent's request_id are independent capabilities.
 func (h *hub) decide(ticket, win, mode string) error {
+	return h.approve(input{Ticket: ticket, Window: win, Mode: mode}, false)
+}
+func (h *hub) approve(in input, phone bool) error {
+	ticket, win, mode := in.Ticket, in.Window, in.Mode
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.expire()
@@ -305,6 +320,18 @@ func (h *hub) decide(ticket, win, mode string) error {
 	}
 	if mode == "deny" {
 		h.end("denied")
+		return nil
+	}
+	if s.Requested == "visual" {
+		if phone || mode != "visual" {
+			return fault("forbidden")
+		}
+		target, capture, err := s.visualGrant(in)
+		if err != nil {
+			return err
+		}
+		s.Capture = capture
+		h.grant(s, target, mode)
 		return nil
 	}
 	if mode != "read" && mode != "control" {
@@ -317,13 +344,26 @@ func (h *hub) decide(ticket, win, mode string) error {
 	if !ok {
 		return fault("unknown_window")
 	}
+	if in.Screenshots {
+		if phone || !s.WantsImages || (win != demoID && platformName() == "Linux") {
+			return fault("forbidden")
+		}
+		s.Capture = captureState{Kind: "window"}
+	}
+	h.grant(s, target, mode)
+	return nil
+}
+
+func (h *hub) grant(s *access, target window, mode string) {
 	s.Selection = target
 	s.Offered = nil
 	s.Mode = mode
 	s.Deadline = h.now().Add(time.Duration(h.cfg.Preferences.Minutes) * time.Minute)
 	s.Idle = h.now().Add(idleLifetime)
 	h.log("granted", s.Name, target.App)
-	return nil
+	if s.Capture.Kind != "" {
+		h.log("images_enabled", s.Name, target.App)
+	}
 }
 
 func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (object, error) {
@@ -341,6 +381,9 @@ func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (ob
 	if s.Mode == "" {
 		return nil, fault("waiting_for_owner")
 	}
+	if s.Mode == "visual" {
+		return nil, fault("images_only")
+	}
 	q := nativeCall{Op: op, Window: s.Selection.ID}
 	if op != "read" {
 		if s.Mode != "control" || h.cfg.Preferences.ReadOnly {
@@ -355,6 +398,11 @@ func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (ob
 			if !el.Press {
 				return nil, fault("unsupported")
 			}
+		case "scroll":
+			if !el.Scroll || value != "up" && value != "down" {
+				return nil, fault("unsupported")
+			}
+			q.Value = value
 		case "fill":
 			if !el.Edit || !validText(value) {
 				return nil, fault("unsupported")
@@ -422,8 +470,9 @@ func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (ob
 		if s.Mode != "control" || c.Ref == "" {
 			c.Press = false
 			c.Edit = false
+			c.Scroll = false
 		}
-		if c.Press || c.Edit {
+		if c.Press || c.Edit || c.Scroll {
 			ref := secret()[:16]
 			s.Refs[ref] = c
 			c.Ref = ref
@@ -432,7 +481,12 @@ func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (ob
 		}
 		out = append(out, c)
 	}
-	return object{"controls": out, "truncated": r.Truncated, "app": s.Selection.App, "mode": s.Mode}, nil
+	stable := append([]control(nil), out...)
+	for i := range stable {
+		stable[i].Ref = ""
+	}
+	encoded, _ := json.Marshal(stable)
+	return object{"controls": out, "truncated": r.Truncated, "app": s.Selection.App, "mode": s.Mode, "revision": digest(s.ID + string(encoded))[:20]}, nil
 }
 
 func (h *hub) snapshot(phone bool) object {
@@ -443,9 +497,14 @@ func (h *hub) snapshot(phone bool) object {
 	var current object
 	if s != nil {
 		current = object{"ticket": s.Ticket, "agent": s.Name, "task": s.Task, "requested": s.Requested, "mode": s.Mode, "app": s.Selection.App, "title": s.Selection.Title, "expires": millis(s.Deadline), "idle": millis(s.Idle), "practice": s.Owner == "practice"}
-		if phone {
-			current["recent"] = s.Recent
+		current["recent"] = s.Recent
+		if !phone && s.Capture.Pending != nil {
+			current["frame"] = s.Capture.Pending.ID
 		}
+		current["wantsImages"] = s.WantsImages
+		current["capture"] = s.Capture.Kind
+		current["still"] = s.Capture.Still != ""
+		current["shots"] = s.Capture.Count
 		if s.Selection.ID == demoID {
 			current["pad"] = s.Pad
 		}

@@ -15,12 +15,13 @@ type window struct {
 	Title string `json:"title"`
 }
 type control struct {
-	Ref   string `json:"ref,omitempty"`
-	Role  string `json:"role"`
-	Name  string `json:"name,omitempty"`
-	Value string `json:"value,omitempty"`
-	Press bool   `json:"press,omitempty"`
-	Edit  bool   `json:"edit,omitempty"`
+	Ref    string `json:"ref,omitempty"`
+	Role   string `json:"role"`
+	Name   string `json:"name,omitempty"`
+	Value  string `json:"value,omitempty"`
+	Press  bool   `json:"press,omitempty"`
+	Edit   bool   `json:"edit,omitempty"`
+	Scroll bool   `json:"scroll,omitempty"`
 }
 type nativeCall struct {
 	ID       string `json:"id,omitempty"`
@@ -38,6 +39,7 @@ type nativeResponse struct {
 	Error     string    `json:"error,omitempty"`
 	Windows   []window  `json:"windows,omitempty"`
 	Controls  []control `json:"controls,omitempty"`
+	Image     string    `json:"image,omitempty"`
 	Truncated bool      `json:"truncated,omitempty"`
 }
 type driver interface {
@@ -55,7 +57,7 @@ func (h *hub) native(ctx context.Context, q nativeCall) (nativeResponse, error) 
 	switch r.Error {
 	case "":
 		return r, nil
-	case "permission", "locked", "stale", "unsupported", "bridge_unavailable", "not_found", "action_failed", "protected", "no_desktop", "timeout", "closed":
+	case "capture_permission", "capture_unavailable", "permission", "locked", "stale", "unsupported", "bridge_unavailable", "not_found", "action_failed", "protected", "no_desktop", "timeout", "closed":
 		return nativeResponse{}, fault(r.Error)
 	default:
 		return nativeResponse{}, fault("bridge_error")

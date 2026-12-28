@@ -57,7 +57,7 @@ def exercise(link, fixture):
 
     assert rpc("initialize", protocolVersion="2025-11-25",
                clientInfo={"name": "release-test", "version": "1"}, capabilities={})["serverInfo"]["name"] == "rienda"
-    assert len(rpc("tools/list")["tools"]) == 6
+    assert len(rpc("tools/list")["tools"]) == 10
 
     def tool(name, **args):
         reply = rpc("tools/call", name=name, arguments=args)
@@ -69,7 +69,7 @@ def exercise(link, fixture):
     # An agent takes over from the owner's own simulation.
     panel("practice")
     assert panel("status")["session"]["practice"]
-    request_id = tool("request_access", task="Turn on the light", mode="control")["request_id"]
+    request_id = tool("request_access", task="Turn on the light", mode="control", screenshots=not fixture)["request_id"]
     scope = {"request_id": request_id}
     assert tool("access_status", **scope)["state"] == "waiting_for_owner"
     session = panel("status")["session"]
@@ -88,10 +88,14 @@ def exercise(link, fixture):
                 break
             time.sleep(0.3)
         assert target, "Missing private GTK fixture"
-    panel("decide", ticket=ticket, window=target, mode="control")
+    panel("decide", ticket=ticket, window=target, mode="control", screenshots=not fixture)
     granted = tool("access_status", **scope)
     assert granted["state"] == "ready"
     assert fixture or granted["app"] == "Rienda practice"
+    if not fixture:
+        shot = rpc("tools/call", name="screenshot", arguments=scope)
+        assert not shot["isError"] and shot["content"][1]["mimeType"] == "image/jpeg"
+        assert shot["content"][1]["data"].startswith("/9j/") and "image" not in shot["structuredContent"]
     controls = tool("read_window", **scope)["controls"]
     button = next(c for c in controls if c.get("name") == "Light" and c.get("press"))
     tool("press", **scope, ref=button["ref"])
@@ -108,7 +112,7 @@ def exercise(link, fixture):
     panel("revoke", id=agent["id"])
     post(MCP, token, {}, 401)
     panel("quit")
-    print("Release MCP: all six tools, approval, isolation, reference invalidation and revocation passed.")
+    print("Release MCP: tool catalog, approval, isolation, reference invalidation and revocation passed.")
     if fixture:
         print("Native GTK window received both operations through the downloaded Linux package.")
 

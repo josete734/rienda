@@ -96,7 +96,7 @@ internal sealed class RiendaHost : ApplicationContext
     private void Write(Map value)
     {
         lock (gate) {
-            try { input.WriteLine(new JavaScriptSerializer().Serialize(value)); }
+            try { input.WriteLine(new JavaScriptSerializer { MaxJsonLength = 8388608 }.Serialize(value)); }
             catch (IOException) { }
             catch (ObjectDisposedException) { }
         }
@@ -155,13 +155,16 @@ internal sealed class RiendaHost : ApplicationContext
             Translate();
             string label = Local("No window shared", "Sin ventanas compartidas");
             switch (state) {
+                case "control_images": label = Local("Control and screenshots", "Control y capturas"); break;
+                case "read_images": label = Local("Read and screenshots", "Lectura y capturas"); break;
+                case "visual": label = Local("Sharing images", "Compartiendo imágenes"); break;
                 case "control": label = Local("Control active", "Control activo"); break;
                 case "read": label = Local("Read-only access", "Acceso de lectura"); break;
                 case "paused": label = Local("Paused", "En pausa"); break;
                 case "pending": label = Local("Review a request", "Revisa una solicitud"); break;
             }
             tray.Text = "Rienda · " + label;
-            if (state != phase && (state == "pending" || state == "control" || state == "read"))
+            if (state != phase && (state.EndsWith("_images") || state == "visual" || state == "pending" || state == "control" || state == "read"))
                 tray.ShowBalloonTip(4500, "Rienda", label, ToolTipIcon.Info);
             phase = state;
         }

@@ -117,6 +117,18 @@ def action(node):
     return None
 
 
+def scrollbar(node):
+    if not states(node, 8, 24, 25, 29):  # enabled, sensitive, showing, vertical
+        return None
+    iface = Ref(get_value(node))
+    if not iface:
+        return None
+    low, high = min_val(iface.ptr, None), max_val(iface.ptr, None)
+    if not low < high:
+        return None
+    return iface, low, high
+
+
 def inspect(root, token):
     controls.clear()
     result = []
@@ -143,6 +155,7 @@ def inspect(root, token):
             enabled = states(item.ptr, 8, 24)
             clickable = enabled and code in (7, 43, 44, 62) and bool(action(item.ptr))
             writable = enabled and code in (61, 79) and states(item.ptr, 7) and bool(Ref(get_edit(item.ptr)))
+            scroll = enabled and code == 48 and bool(scrollbar(item.ptr))
             value = ""
             if code in (61, 79, 94):
                 desc = Ref(get_text_iface(item.ptr))
@@ -150,12 +163,12 @@ def inspect(root, token):
                     count = min(500, text_count(desc.ptr, None))
                     if count > 0:
                         value = string(get_text(desc.ptr, 0, count, None))
-            if clickable or writable or label or value:
+            if clickable or writable or scroll or label or value:
                 cid = str(len(controls) + 1)
-                if clickable or writable:
+                if clickable or writable or scroll:
                     controls[cid] = (token, path, item, code, label)
                 result.append({"ref": cid, "name": label, "role": role_label,
-                               "value": value, "press": clickable, "edit": writable})
+                               "value": value, "press": clickable, "edit": writable, "scroll": scroll})
         for i, sub in children(item.ptr, 150):
             if limited:
                 break
@@ -166,6 +179,8 @@ def inspect(root, token):
 
 def request(q):
     global until
+    if q["op"] == "check_lock":
+        return {"error": "locked"} if locked() else {}
     if not ready:
         return {"error": "no_desktop"}
     refreshed()
@@ -201,6 +216,15 @@ def request(q):
     if q["op"] == "press" and code in (7, 43, 44, 62):
         handler = action(node)
         ok = handler and activate(handler[0].ptr, handler[1], None)
+    elif q["op"] == "scroll" and code == 48 and q.get("value") in ("up", "down"):
+        bar = scrollbar(node)
+        if not bar:
+            return {"error": "unsupported"}
+        iface, low, high = bar
+        current = current_val(iface.ptr, None)
+        step = max(min_step(iface.ptr, None), (high - low) / 10)
+        value = current + (step if q["value"] == "down" else -step)
+        ok = set_val(iface.ptr, min(high, max(low, value)), None)
     elif q["op"] == "fill" and code in (61, 79) and states(node, 7):
         iface = Ref(get_edit(node))
         ok = iface and set_text(iface.ptr, q.get("value", "").encode(), None)
@@ -229,6 +253,12 @@ try:
     action_name = api(lib, "atspi_action_get_action_name", P, P, I, P)
     action_count = api(lib, "atspi_action_get_n_actions", I, P, P)
     activate = api(lib, "atspi_action_do_action", I, P, I, P)
+    get_value = api(lib, "atspi_accessible_get_value_iface", P, P)
+    min_val = api(lib, "atspi_value_get_minimum_value", C.c_double, P, P)
+    max_val = api(lib, "atspi_value_get_maximum_value", C.c_double, P, P)
+    min_step = api(lib, "atspi_value_get_minimum_increment", C.c_double, P, P)
+    current_val = api(lib, "atspi_value_get_current_value", C.c_double, P, P)
+    set_val = api(lib, "atspi_value_set_current_value", I, P, C.c_double, P)
     get_edit = api(lib, "atspi_accessible_get_editable_text_iface", P, P)
     set_text = api(lib, "atspi_editable_text_set_text_contents", I, P, C.c_char_p, P)
     get_text_iface = api(lib, "atspi_accessible_get_text_iface", P, P)

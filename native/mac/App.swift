@@ -2,9 +2,21 @@ import AppKit
 import Combine
 import SwiftUI
 import WebKit
+import UniformTypeIdentifiers
 
 // The WKWebView is a local settings surface, not a general-purpose browser.
-final class LocalNavigation: NSObject, WKNavigationDelegate {
+final class LocalNavigation: NSObject, WKNavigationDelegate, WKUIDelegate {
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        guard frame.isMainFrame, let url = webView.url, Self.allowed(url), url.port == panelPort,
+              let window = webView.window else { completionHandler(nil); return }
+        let picker = NSOpenPanel()
+        picker.allowsMultipleSelection = false
+        picker.canChooseDirectories = false
+        picker.allowedContentTypes = [.png, .jpeg, .webP]
+        picker.beginSheetModal(for: window) { answer in completionHandler(answer == .OK ? picker.urls : nil) }
+    }
+
     private let panelPort: Int
     init(port: Int) { self.panelPort = port }
     static func allowed(_ url: URL) -> Bool {
@@ -124,7 +136,7 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func receive(_ message: Message, writer: PipeWriter) {
         if let identifier = message["id"] as? String {
-            if message["op"] as? String == "permission" {
+            if ["permission", "sources"].contains(message["op"] as? String ?? "") {
                 // Make way for the system prompt and System Settings.
                 DispatchQueue.main.async { [weak self] in self?.float(false) }
             }
@@ -168,6 +180,7 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
         options.preferences.javaScriptCanOpenWindowsAutomatically = false
         let web = WKWebView(frame: .zero, configuration: options)
         web.navigationDelegate = navigation
+        web.uiDelegate = navigation
         web.allowsBackForwardNavigationGestures = false
         let panel = window ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1060, height: 730),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -227,6 +240,7 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
 
     var symbol: String {
         switch phase {
+        case "visual", "read_images", "control_images": return "camera.fill"
         case "control": return "cursorarrow.click.2"
         case "read": return "eye.fill"
         case "pending": return "bell.badge.fill"
@@ -236,6 +250,9 @@ final class DesktopHost: NSObject, NSApplicationDelegate, ObservableObject {
     }
     var caption: String {
         switch phase {
+        case "control_images": return label("Control and screenshots", "Control y capturas")
+        case "read_images": return label("Read and screenshots", "Lectura y capturas")
+        case "visual": return label("Sharing images", "Compartiendo imágenes")
         case "control": return label("Control active", "Control activo")
         case "read": return label("Read-only access", "Acceso de lectura")
         case "pending": return label("Review a request", "Revisa una solicitud")

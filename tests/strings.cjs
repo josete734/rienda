@@ -22,7 +22,7 @@ for (const [group, table] of Object.entries({ words, eventNames, errors })) {
   }
 }
 
-const app = read("ui/app.js");
+const app = read("ui/app.js") + "\n" + read("ui/vision.js");
 const direct = [...app.matchAll(/\b(?:t|text|group|status)\(\s*"(\w+)"/g)].map((m) => m[1]);
 const buttons = [...app.matchAll(/\b(?:btn|iconBtn)\(\s*"[\w-]+",\s*"(\w+)"/g)].map((m) => m[1]);
 for (const key of [...direct, ...buttons]) assert(words[key], `app.js uses missing text ${key}`);
