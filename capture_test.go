@@ -318,3 +318,35 @@ func TestImageIdleExpiry(t *testing.T) {
 		t.Fatal("expired image")
 	}
 }
+func TestLongWindowImagesAndTimedVisualGrants(t *testing.T) {
+	for _, mode := range []string{"visual", "control"} {
+		t.Run(mode, func(t *testing.T) {
+			h, c, _, _ := testHub(t)
+			now := time.Now()
+			h.now = func() time.Time { return now }
+			h.cfg.Preferences.UntilStopped = true
+			r, e := h.requestWithImages(c, "Read the lamp", mode, true)
+			if e != nil {
+				t.Fatal(e)
+			}
+			in := input{Ticket: h.session.Ticket, Mode: mode}
+			if mode == "visual" {
+				in.Source = "still"
+				in.Image = practiceFrame(true)
+			} else {
+				in.Window = demoID
+				in.Screenshots = true
+			}
+			if e = h.approve(in, false); e != nil {
+				t.Fatal(e)
+			}
+			for range 2 {
+				now = now.Add(12 * time.Hour)
+				_, e = h.screenshot(t.Context(), c.ID, map[string]string{"request_id": r["request_id"].(string)})
+				if mode == "visual" && e != fault("closed") || mode == "control" && e != nil {
+					t.Fatal("unexpected capture lifetime", e)
+				}
+			}
+		})
+	}
+}

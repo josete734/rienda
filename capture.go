@@ -238,7 +238,7 @@ func (h *hub) screenshot(ctx context.Context, owner string, args map[string]stri
 	if s.Capture.Kind == "" {
 		return nil, fault("screenshots_disabled")
 	}
-	ttl := min(operationLimit, s.Deadline.Sub(h.now()), s.Idle.Sub(h.now()))
+	ttl := s.operationTimeout(h.now())
 	ctx, cancel := context.WithTimeout(ctx, ttl)
 	defer cancel()
 	s.Cancel = cancel
@@ -292,7 +292,7 @@ func (h *hub) screenshot(ctx context.Context, owner string, args map[string]stri
 		h.log("action_failed", s.Name, s.Selection.App)
 		return nil, err
 	}
-	s.Idle = h.now().Add(idleLifetime)
+	s.touch(h.now())
 	s.Capture.Count++
 	h.log("screenshot", s.Name, s.Selection.App)
 	result["source"] = s.Capture.Kind

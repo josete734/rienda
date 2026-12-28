@@ -42,24 +42,44 @@ type access struct {
 	Recent      []event
 }
 type hub struct {
-	mu            sync.Mutex
-	device        sync.Mutex
-	cfg           configuration
-	path          string
-	driver        driver
-	now           func() time.Time
-	session       *access
-	paused        bool // chosen by the owner
-	locked        bool // reported by the system
-	logbook       []event
-	lastSeen      map[string]time.Time
-	cooldown      map[string]time.Time
-	changed       chan struct{}
-	remote        string
-	phoneHash     string
-	phoneExpires  time.Time
-	inviteHash    string
-	inviteExpires time.Time
+	mu                  sync.Mutex
+	device              sync.Mutex
+	cfg                 configuration
+	path                string
+	driver              driver
+	now                 func() time.Time
+	session             *access
+	paused              bool // chosen by the owner
+	locked              bool // reported by the system
+	logbook             []event
+	lastSeen            map[string]time.Time
+	cooldown            map[string]time.Time
+	changed             chan struct{}
+	remote              string
+	phoneHash           string
+	phoneExpires        time.Time
+	inviteHash          string
+	inviteExpires       time.Time
+	inviteUntilUnpaired bool
+}
+
+// Only approved windows may have no deadline. Pending requests, image-only
+// grants and individual native calls are always bounded.
+func (s *access) untilStopped() bool {
+	return (s.Mode == "read" || s.Mode == "control") && s.Deadline.IsZero()
+}
+
+func (s *access) operationTimeout(now time.Time) time.Duration {
+	if s.untilStopped() {
+		return operationLimit
+	}
+	return min(operationLimit, s.Deadline.Sub(now), s.Idle.Sub(now))
+}
+
+func (s *access) touch(now time.Time) {
+	if !s.untilStopped() {
+		s.Idle = now.Add(idleLifetime)
+	}
 }
 
 func newHub(cfg configuration, path string, d driver) *hub {
@@ -104,7 +124,7 @@ func (h *hub) end(reason string) {
 func (h *hub) expire() {
 	t := h.now()
 	s := h.session
-	if s != nil && !t.Before(s.Deadline) {
+	if s != nil && !s.untilStopped() && !t.Before(s.Deadline) {
 		if s.Mode == "" {
 			h.end("unanswered")
 		} else {
@@ -116,7 +136,7 @@ func (h *hub) expire() {
 	if h.inviteHash != "" && !t.Before(h.inviteExpires) {
 		h.inviteHash = ""
 	}
-	if h.phoneHash != "" && !t.Before(h.phoneExpires) {
+	if h.phoneHash != "" && !h.phoneExpires.IsZero() && !t.Before(h.phoneExpires) {
 		h.phoneHash = ""
 		h.log("phone_revoked", "", "")
 	}
@@ -139,6 +159,13 @@ func (h *hub) setPaused(v bool) {
 func (h *hub) setLocked(v bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if v {
+		h.inviteHash = ""
+		if h.phoneHash != "" && h.phoneExpires.IsZero() {
+			h.phoneHash = ""
+			h.log("phone_revoked", "", "")
+		}
+	}
 	h.suspend(h.paused, v, "locked", "unlocked")
 }
 func (h *hub) suspend(paused, locked bool, on, off string) {
@@ -230,7 +257,12 @@ func agentState(s *access) object {
 	if s.Mode != "" {
 		state = "ready"
 	}
-	o := object{"request_id": s.ID, "state": state, "expires_at": s.Deadline.UTC().Format(time.RFC3339)}
+	o := object{"request_id": s.ID, "state": state}
+	if s.untilStopped() {
+		o["until_stopped"] = true
+	} else {
+		o["expires_at"] = s.Deadline.UTC().Format(time.RFC3339)
+	}
 	if s.Mode != "" {
 		o["mode"] = s.Mode
 		o["screenshots"] = s.Capture.Kind != ""
@@ -239,7 +271,9 @@ func agentState(s *access) object {
 			o["live"] = s.Capture.Still == ""
 		}
 		o["app"] = s.Selection.App
-		o["idle_expires_at"] = s.Idle.UTC().Format(time.RFC3339)
+		if !s.Idle.IsZero() {
+			o["idle_expires_at"] = s.Idle.UTC().Format(time.RFC3339)
+		}
 	}
 	return o
 }
@@ -358,8 +392,13 @@ func (h *hub) grant(s *access, target window, mode string) {
 	s.Selection = target
 	s.Offered = nil
 	s.Mode = mode
-	s.Deadline = h.now().Add(time.Duration(h.cfg.Preferences.Minutes) * time.Minute)
-	s.Idle = h.now().Add(idleLifetime)
+	now := h.now()
+	if h.cfg.Preferences.UntilStopped && mode != "visual" {
+		s.Deadline = time.Time{}
+	} else {
+		s.Deadline = now.Add(time.Duration(h.cfg.Preferences.Minutes) * time.Minute)
+	}
+	s.touch(now)
 	h.log("granted", s.Name, target.App)
 	if s.Capture.Kind != "" {
 		h.log("images_enabled", s.Name, target.App)
@@ -420,7 +459,7 @@ func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (ob
 	if s.Selection.ID == demoID {
 		r, err = s.Pad.run(q)
 	} else {
-		ttl := min(operationLimit, s.Deadline.Sub(h.now()), s.Idle.Sub(h.now()))
+		ttl := s.operationTimeout(h.now())
 		if ttl <= 0 {
 			h.end("expired")
 			return nil, fault("expired")
@@ -449,7 +488,7 @@ func (h *hub) operate(ctx context.Context, owner, id, op, ref, value string) (ob
 		}
 		return nil, err
 	}
-	s.Idle = h.now().Add(idleLifetime)
+	s.touch(h.now())
 	h.log(op, s.Name, s.Selection.App)
 	if op != "read" {
 		return object{"state": "done", "refresh_required": true}, nil
@@ -498,6 +537,7 @@ func (h *hub) snapshot(phone bool) object {
 	if s != nil {
 		current = object{"ticket": s.Ticket, "agent": s.Name, "task": s.Task, "requested": s.Requested, "mode": s.Mode, "app": s.Selection.App, "title": s.Selection.Title, "expires": millis(s.Deadline), "idle": millis(s.Idle), "practice": s.Owner == "practice"}
 		current["recent"] = s.Recent
+		current["untilStopped"] = s.untilStopped()
 		if !phone && s.Capture.Pending != nil {
 			current["frame"] = s.Capture.Pending.ID
 		}

@@ -54,14 +54,18 @@ func (a *application) owner(raw string, exchange bool) (string, bool) {
 	return token, true
 }
 
-func (h *hub) invite() (string, error) {
+func (h *hub) invite(untilUnpaired bool) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.locked {
+		return "", fault("locked")
+	}
 	if h.remote == "" {
 		return "", fault("offline")
 	}
 	code := secret()
 	h.inviteHash = digest(code)
+	h.inviteUntilUnpaired = untilUnpaired
 	h.inviteExpires = h.now().Add(2 * time.Minute)
 	return h.remote + "/phone#pair/" + code, nil
 }
@@ -82,6 +86,10 @@ func (h *hub) phone(raw string, exchange bool) (string, bool) {
 	t := "phone_" + secret()
 	h.phoneHash = digest(t)
 	h.phoneExpires = h.now().Add(8 * time.Hour)
+	if h.inviteUntilUnpaired {
+		h.phoneExpires = time.Time{}
+	}
+	h.inviteUntilUnpaired = false
 	h.log("phone_paired", "", "")
 	return t, true
 }
@@ -251,18 +259,19 @@ func (a *application) handler(kind surface, origin string) http.Handler {
 }
 
 type input struct {
-	Screenshots bool        `json:"screenshots"`
-	Live        bool        `json:"live"`
-	Image       string      `json:"image"`
-	Source      string      `json:"source"`
-	ID          string      `json:"id"`
-	Name        string      `json:"name"`
-	Ticket      string      `json:"ticket"`
-	Window      string      `json:"window"`
-	Mode        string      `json:"mode"`
-	Preferences preferences `json:"preferences"`
-	Enabled     bool        `json:"enabled"`
-	Remote      bool        `json:"remote"`
+	UntilUnpaired bool        `json:"untilUnpaired"`
+	Screenshots   bool        `json:"screenshots"`
+	Live          bool        `json:"live"`
+	Image         string      `json:"image"`
+	Source        string      `json:"source"`
+	ID            string      `json:"id"`
+	Name          string      `json:"name"`
+	Ticket        string      `json:"ticket"`
+	Window        string      `json:"window"`
+	Mode          string      `json:"mode"`
+	Preferences   preferences `json:"preferences"`
+	Enabled       bool        `json:"enabled"`
+	Remote        bool        `json:"remote"`
 }
 
 func (a *application) manage(ctx context.Context, action string, in input, phone bool) (object, error) {
@@ -312,7 +321,7 @@ func (a *application) manage(ctx context.Context, action string, in input, phone
 		h.mu.Unlock()
 		return nil, nil
 	case "invite":
-		link, e := h.invite()
+		link, e := h.invite(in.UntilUnpaired)
 		if e != nil {
 			return nil, e
 		}

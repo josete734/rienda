@@ -727,6 +727,12 @@ nav small {
   box-shadow: 0 1px 3px #17150a1a,0 0 0 .5px #17150a08;
   font-weight: 600;
 }
+.duration .segments button.unlimited {
+  font-size: 21px;
+  line-height: 1;
+  min-width: 34px;
+}
+.session bdi { overflow-wrap: anywhere; }
 .segments button:hover {
   color: var(--ink);
 }

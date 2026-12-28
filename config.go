@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	version   = "0.2.0"
+	version   = "0.3.0"
 	localPort = "47821"
 	agentPort = "47822"
 	maxAgents = 16
@@ -31,11 +31,12 @@ type credential struct {
 }
 
 type preferences struct {
-	Device   string `json:"device"`
-	Minutes  int    `json:"minutes"`
-	ReadOnly bool   `json:"readOnly"`
-	Language string `json:"language"`
-	Theme    string `json:"theme"`
+	Device       string `json:"device"`
+	Minutes      int    `json:"minutes"`
+	UntilStopped bool   `json:"untilStopped"`
+	ReadOnly     bool   `json:"readOnly"`
+	Language     string `json:"language"`
+	Theme        string `json:"theme"`
 }
 
 type configuration struct {
@@ -207,9 +208,11 @@ func (h *hub) configure(p preferences) error {
 	if s := h.session; s != nil {
 		// Invalidate outstanding dialogs instead of accepting an approval
 		// showing a different duration or permission on another device.
-		changedOffer := s.Mode == "" && (p.Minutes != h.cfg.Preferences.Minutes ||
+		old := h.cfg.Preferences
+		changedOffer := s.Mode == "" && (p.Minutes != old.Minutes || p.UntilStopped != old.UntilStopped ||
 			p.ReadOnly && s.Requested == "control")
-		if changedOffer || p.ReadOnly && s.Mode == "control" || p.Minutes < h.cfg.Preferences.Minutes {
+		shortened := s.untilStopped() && !p.UntilStopped || p.Minutes < old.Minutes
+		if changedOffer || p.ReadOnly && s.Mode == "control" || shortened {
 			h.end("settings_changed")
 		}
 	}

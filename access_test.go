@@ -122,6 +122,106 @@ func TestOwnerControlsTargetAndMode(t *testing.T) {
 	}
 }
 
+func TestUntilStoppedWindow(t *testing.T) {
+	for _, mode := range []string{"read", "control"} {
+		t.Run(mode, func(t *testing.T) {
+			h, c, _, _ := testHub(t)
+			now := time.Now()
+			h.now = func() time.Time { return now }
+			p := h.cfg.Preferences
+			if p.UntilStopped || p.Minutes != 5 {
+				t.Fatal("default changed")
+			}
+			p.UntilStopped = true
+			if e := h.configure(p); e != nil {
+				t.Fatal(e)
+			}
+			id := grant(t, h, c, mode)
+			now = now.Add(30 * 24 * time.Hour)
+			h.tick()
+			s, _ := h.status(c.ID, id, false)
+			if s["state"] != "ready" || s["until_stopped"] != true || s["idle_expires_at"] != nil || s["expires_at"] != nil {
+				t.Fatal("wrong MCP lifetime")
+			}
+			if h.session.operationTimeout(now) != operationLimit {
+				t.Fatal("unbounded native call")
+			}
+			read, e := h.operate(t.Context(), c.ID, id, "read", "", "")
+			if e != nil || !h.session.Idle.IsZero() {
+				t.Fatal("read after idle", e)
+			}
+			first := read["controls"].([]control)[0]
+			_, e = h.operate(t.Context(), c.ID, id, "press", first.Ref, "")
+			if mode == "read" && e != fault("read_only") || mode == "control" && e != nil {
+				t.Fatal("incorrect permissions", e)
+			}
+			now = now.Add(24 * time.Hour)
+			if h.snapshot(true)["session"].(object)["untilStopped"] != true {
+				t.Fatal("phone shows an expiry")
+			}
+			h.setLocked(true)
+			h.setLocked(false)
+			if h.session != nil {
+				t.Fatal("lock restored a grant")
+			}
+		})
+	}
+}
+
+func TestUntilStoppedBoundaries(t *testing.T) {
+	h, c, _, _ := testHub(t)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+	id := grant(t, h, c, "read")
+	p := h.cfg.Preferences
+	p.UntilStopped = true
+	if err := h.configure(p); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(idleLifetime)
+	if st, _ := h.status(c.ID, id, false); st["state"] != "closed" {
+		t.Fatal("existing timed grant was extended")
+	}
+	_, ticket := offer(t, h, c, "control")
+	now = now.Add(requestLifetime)
+	if err := h.decide(ticket, "1", "control"); err != fault("expired") {
+		t.Fatal("pending request survived", err)
+	}
+	grant(t, h, c, "control")
+	p.UntilStopped = false
+	if err := h.configure(p); err != nil || h.session != nil {
+		t.Fatal("time limit did not stop access", err)
+	}
+}
+
+func TestStopOpenEndedGrant(t *testing.T) {
+	for _, reason := range []string{"stop", "revoke", "pause", "finish", "unpair"} {
+		t.Run(reason, func(t *testing.T) {
+			h, c, _, _ := testHub(t)
+			h.cfg.Preferences.UntilStopped = true
+			id := grant(t, h, c, "control")
+			switch reason {
+			case "stop":
+				h.stop("stopped")
+			case "revoke":
+				if err := h.revoke(c.ID); err != nil {
+					t.Fatal(err)
+				}
+			case "pause":
+				h.setPaused(true)
+				h.setPaused(false)
+			case "finish":
+				h.status(c.ID, id, true)
+			case "unpair":
+				h.unpair()
+			}
+			if _, err := h.operate(t.Context(), c.ID, id, "read", "", ""); err != fault("closed") {
+				t.Fatal("still open", err)
+			}
+		})
+	}
+}
+
 func TestRefIsSingleUseAndScoped(t *testing.T) {
 	h, c, _, d := testHub(t)
 	id := grant(t, h, c, "control")

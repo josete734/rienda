@@ -72,13 +72,13 @@ func TestPhoneScopePairAndRevoke(t *testing.T) {
 	a := application{h: h}
 	timeNow := time.Now()
 	h.now = func() time.Time { return timeNow }
-	if _, err := h.invite(); err == nil {
+	if _, err := h.invite(false); err == nil {
 		t.Fatal("remote invite enabled at startup")
 	}
 	origin := "https://computer.test.ts.net:8443"
 	h.remote = origin
 	phone := a.handler(companion, origin)
-	link, err := h.invite()
+	link, err := h.invite(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,9 +118,69 @@ func TestPhoneScopePairAndRevoke(t *testing.T) {
 	if h.session != nil {
 		t.Fatal("session survived phone revoke")
 	}
-	link, _ = h.invite()
+	link, _ = h.invite(false)
 	timeNow = timeNow.Add(2 * time.Minute)
 	post(t, phone, origin, "/api/bootstrap", strings.Split(link, "#pair/")[1], "{}", nil, 401)
+}
+
+func TestPhonePairLifetime(t *testing.T) {
+	h, _, _, _ := testHub(t)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+	h.remote = "https://test.invalid:8443"
+	code := func(open bool) string {
+		t.Helper()
+		link, err := h.invite(open)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(link, "#pair/")[1]
+	}
+	expired := code(true)
+	now = now.Add(2 * time.Minute)
+	if _, ok := h.phone(expired, true); ok {
+		t.Fatal("expired QR accepted")
+	}
+	timed, ok := h.phone(code(false), true)
+	if !ok {
+		t.Fatal("pair")
+	}
+	now = now.Add(8 * time.Hour)
+	if _, ok = h.phone(timed, false); ok {
+		t.Fatal("timed phone outlived its limit")
+	}
+	longCode := code(true)
+	long, ok := h.phone(longCode, true)
+	if !ok || !h.phoneExpires.IsZero() {
+		t.Fatal("missing indefinite pairing")
+	}
+	if _, ok = h.phone(longCode, true); ok {
+		t.Fatal("QR replay")
+	}
+	now = now.Add(31 * 24 * time.Hour)
+	if _, ok = h.phone(long, false); !ok {
+		t.Fatal("phone expired")
+	}
+	if h.snapshot(false)["phoneExpires"] != int64(0) {
+		t.Fatal("incorrect phone status")
+	}
+	pending := code(true)
+	h.setLocked(true)
+	h.setLocked(false)
+	if _, ok = h.phone(pending, true); ok {
+		t.Fatal("link survived lock")
+	}
+	if _, ok = h.phone(long, false); ok {
+		t.Fatal("pairing survived lock")
+	}
+	long, ok = h.phone(code(true), true)
+	if !ok {
+		t.Fatal("re-pair")
+	}
+	h.unpair()
+	if _, ok = h.phone(long, false); ok {
+		t.Fatal("token survived unpair")
+	}
 }
 
 func TestModernDiscoveryAndLegacy(t *testing.T) {
@@ -448,13 +508,15 @@ func TestSeparateAgentKeysForPrivateNetwork(t *testing.T) {
 }
 
 func TestChangedOfferClosesOpenDialogs(t *testing.T) {
-	for _, change := range []string{"duration", "permission"} {
+	for _, change := range []string{"duration", "permission", "untilStopped"} {
 		t.Run(change, func(t *testing.T) {
 			h, c, _, _ := testHub(t)
 			id, ticket := offer(t, h, c, "control")
 			next := h.cfg.Preferences
 			if change == "permission" {
 				next.ReadOnly = true
+			} else if change == "untilStopped" {
+				next.UntilStopped = true
 			} else {
 				next.Minutes = 15
 			}

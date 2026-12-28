@@ -66,8 +66,8 @@ const words = {
   ],
   helpThree: ["Detén el acceso", "End access"],
   helpThreeBody: [
-    "Pulsa Detener en cualquier momento. Tras dos minutos de inactividad se cierra la sesión. Las acciones ya enviadas a una aplicación no se pueden deshacer.",
-    "Press Stop at any time. Two minutes of inactivity ends the session. Actions already sent to an app can’t be undone.",
+    "Pulsa Detener en cualquier momento. Las sesiones con límite se cierran tras dos minutos de inactividad. Detener no deshace las acciones ya enviadas.",
+    "Press Stop at any time. Timed sessions end after two minutes of inactivity. Stopping cannot undo actions already sent to an app.",
   ],
   pause: ["Pausar", "Pause"],
   resume: ["Reanudar", "Resume"],
@@ -124,6 +124,21 @@ const words = {
   endPractice: ["Terminar prueba", "End practice"],
   protections: ["Permisos", "Permissions"],
   limit: ["Duración máxima", "Time limit"],
+  noLimit: ["Sin límite", "No limit"],
+  untilStopped: ["Hasta que lo detengas", "Until stopped"],
+  useOpen: ["Usar sin límite", "Use without a timer"],
+  openConfirm: [
+    "Las próximas ventanas que autorices seguirán accesibles aunque no haya actividad. El agente puede terminar la sesión y tú puedes pulsar Detener. Las solicitudes pendientes se cancelarán. El modo Solo imágenes conserva el límite de {0} min.",
+    "Future windows you approve will stay accessible even when idle. The agent can end the session and you can press Stop. Pending requests will be cancelled. Images only keeps its {0} min limit.",
+  ],
+  openLimit: [
+    "Hasta que lo detengas, incluso sin actividad. Solo imágenes mantiene {0} min.",
+    "Until stopped, even when idle. Images only keeps a {0} min limit.",
+  ],
+  noTimeout: [
+    "Sin límite de tiempo ni de inactividad. Pulsa Detener para cerrar el acceso.",
+    "No time or inactivity limit. Press Stop to end access.",
+  ],
   limitNote: [
     "El acceso termina antes si pasan 2 min sin actividad.",
     "Access ends sooner after 2 minutes of inactivity.",
@@ -277,6 +292,13 @@ const words = {
     "For 8 hours, the phone can see requests and window titles, and approve or stop access.",
   ],
   pairing: ["Vincular móvil", "Pair phone"],
+  pairOptions: ["Vincula el móvil durante 8 h o hasta que lo desvincules.", "Pair for 8 hours or until you unpair."],
+  untilUnpaired: ["Hasta desvincular", "Until unpaired"],
+  openPair: [
+    "Sin caducidad por tiempo. Desvincula el móvil o desconecta el acceso remoto para retirar el permiso. Cerrar la pestaña conserva el vínculo.",
+    "No time limit. Unpair the phone or disconnect remote access to revoke it. Closing the tab keeps the phone paired.",
+  ],
+  createQR: ["Generar QR", "Create QR code"],
   unpair: ["Desvincular", "Unpair"],
   unpairConfirm: [
     "Se desvinculará el móvil y se detendrá la sesión actual.",

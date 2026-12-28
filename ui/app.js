@@ -101,7 +101,8 @@ const field = (label, body, note = "") =>
     note ? `<small>${t(note)}</small>` : ""
   }</label>`;
 // The simulation must never look like a real agent sharing a real window.
-const liveLabel = (s) => s.capture ? "imageAccess" : s.practice ? "practiceLabel" : s.pad ? "closeTest" : "active";
+const liveLabel = (s) => s.mode === "visual" ? "imageAccess" : s.practice ? "practiceLabel" : s.pad ? "closeTest" : "active";
+const phoneDuration = () => state.phoneExpires ? t("allowedUntil", time(state.phoneExpires)) : t("untilUnpaired");
 const status = (label, cls = "") => `<span class="badge ${cls}"><i></i>${t(label)}</span>`;
 const row = (art, label, note, action, cls = "") =>
   `<div class="row ${cls}"><div class="row-label"><span class="row-symbol">${
@@ -207,7 +208,8 @@ function recent(s) {
       `<time>${time(e.at)}</time>`,
     )
   ).join("");
-  return `<p class="footnote">${icon("time", 15)}<span>${t("ends", time(s.expires))}</span></p>${
+  const duration = s.untilStopped ? t("noTimeout") : t("ends", time(s.expires));
+  return `<p class="footnote">${icon("time", 15)}<span>${duration}</span></p>${
     group("recent", rows)
   }`;
 }
@@ -239,7 +241,7 @@ function sessionHero(s) {
     <h2${
     phone ? ' role="heading" aria-level="1"' : ""
   }>${title}</h2><p>${note}</p><div class="hero-actions">${actions}</div></div>${art}
-    <span class="timer" title="${t("remaining")}">${
+    <span class="timer" title="${t(s.untilStopped ? "untilStopped" : "remaining")}">${
     icon("time", 14)
   }<span data-countdown></span></span></section>`;
 }
@@ -254,10 +256,11 @@ function permissions() {
   const minutes = `<div class="segments" role="group" aria-label="${t("limit")}">${
     [2, 5, 10, 15].map((n) =>
       `<button type="button" data-action="limit-${n}" aria-pressed="${
-        p.minutes === n
+        !p.untilStopped && p.minutes === n
       }">${n} min</button>`
     ).join("")
-  }</div>`;
+  }<button type="button" class="unlimited" data-action="limit-open" aria-pressed="${!!p.untilStopped}"
+    aria-label="${t("untilStopped")}" title="${t("untilStopped")}">∞</button></div>`;
   const read = `<button type="button" data-action="toggleRead" aria-label="${
     t("readOnly")
   }" class="switch" role="switch" aria-checked="${p.readOnly}"><i></i></button>`;
@@ -266,12 +269,12 @@ function permissions() {
   }${icon("right", 15)}</button>`;
   return group(
     "protections",
-    row("time", t("limit"), t("limitNote"), minutes, "duration") +
+    row("time", t("limit"), p.untilStopped ? t("openLimit", p.minutes) : t("limitNote"), minutes, "duration") +
       row("eye", t("readOnly"), t("readNote"), read) +
       row(
         "phone",
         t("phone"),
-        state.paired ? t("allowedUntil", time(state.phoneExpires)) : t("phoneHint"),
+        state.paired ? phoneDuration() : t("phoneHint"),
         mobile,
       ),
   );
@@ -339,8 +342,8 @@ function network() {
   const details = !isOn
     ? t("noNetwork")
     : connected
-    ? t("allowedUntil", time(state.phoneExpires))
-    : t("pairPrivacy");
+    ? phoneDuration()
+    : t("pairOptions");
   const qr = connected
     ? btn("unpair", "unpair", "", "outline small")
     : btn("invite", "link", "phone", "dark small", !isOn ? "disabled" : "");
@@ -609,6 +612,15 @@ function refreshConnection() {
     ? status("connected")
     : status("waitAgent", "muted");
 }
+function choosePairDuration() {
+  modal("duration", frame(
+    t("pairing"),
+    `<p>${t("pairPrivacy")}</p>
+      <label class="image-choice"><input type="checkbox" id="untilUnpaired">
+      <span><strong>${t("untilUnpaired")}</strong><small>${t("openPair")}</small></span></label>`,
+    btn("close", "cancel", "", "outline") + btn("create-invite", "createQR", "phone", "dark"),
+  ));
+}
 function showInvite() {
   modal(
     "pair",
@@ -619,7 +631,7 @@ function showInvite() {
           ? `<img class="qr" src="${attr(invitation.qr)}" width="260" height="260" alt="QR">`
           : ""
       }
-   <div class="notice">${icon("shield", 17)}<p>${t("pairPrivacy")}</p></div>`,
+   <div class="notice">${icon("shield", 17)}<p>${t(invitation.untilUnpaired ? "openPair" : "pairPrivacy")}</p></div>`,
       btn("copy-link", "copy", "copy", "outline") + btn("close", "close", "", "dark"),
     ),
   );
@@ -657,13 +669,16 @@ function selectControls() {
   }</p></div>`;
 }
 function requestCard(s) {
+  const duration = pref().untilStopped && s.requested !== "visual"
+    ? t("untilStopped")
+    : `${pref().minutes} min`;
   const task = s.practice ? t(s.requested === "read" ? "practiceRead" : "practiceTask") : esc(s.task);
   return `<div class="request"><div class="request-by"><div class="small-icon">${
     icon("agents", 20)
   }</div><div>
    <strong>${s.practice ? t("practiceLabel") : esc(s.agent)}</strong><small>${
     t(s.requested)
-  } · ${pref().minutes} min</small></div>
+  } · ${duration}</small></div>
    <time data-countdown></time></div><p>${task}</p></div>`;
 }
 // Stays open until dismissed, so nobody misses that an agent was left waiting.
@@ -776,6 +791,10 @@ async function api(action, data = {}, key = ownerKey) {
 function updateTimers() {
   const s = state?.session;
   if (!s) return;
+  if (s.untilStopped) {
+    document.querySelectorAll("[data-countdown]").forEach((el) => el.textContent = text("noLimit"));
+    return;
+  }
   const end = Math.min(s.expires, s.idle || Infinity);
   const remaining = Math.max(0, Math.ceil((end - now()) / 1000));
   document.querySelectorAll("[data-countdown]").forEach((el) => {
@@ -863,7 +882,8 @@ async function updatePrefs(patch, approved = false) {
   if (
     !approved && state.session &&
     ((next.readOnly && (state.session.mode || state.session.requested) === "control") ||
-      next.minutes < pref().minutes || (!state.session.mode && next.minutes !== pref().minutes))
+      next.minutes < pref().minutes || (state.session.untilStopped && !next.untilStopped) ||
+      (!state.session.mode && (next.minutes !== pref().minutes || next.untilStopped !== pref().untilStopped)))
   ) {
     confirmAction(t("protections"), t("changeStops"), "ok", () => updatePrefs(patch, true));
     return;
@@ -944,7 +964,12 @@ async function act(button) {
     navigate(action.slice(4));
     return;
   }
-  if (action.startsWith("limit-")) return updatePrefs({ minutes: Number(action.slice(6)) });
+  if (action === "limit-open") {
+    if (pref().untilStopped) return;
+    return confirmAction(t("untilStopped"), t("openConfirm", pref().minutes), t("useOpen"),
+      () => updatePrefs({ untilStopped: true }, true));
+  }
+  if (action.startsWith("limit-")) return updatePrefs({ minutes: Number(action.slice(6)), untilStopped: false });
   if (action.startsWith("theme-")) return updatePrefs({ theme: action.slice(6) });
   if (action.startsWith("mode-")) {
     // Keep the separate image opt-in in place only for this window and request.
@@ -1115,9 +1140,14 @@ async function act(button) {
       break;
     case "invite":
       if (state.session?.capture === "screen") return toast(text("stopBeforeSecrets"), true);
-      invitation = { ...await api("invite"), expires: now() + 120000 };
+      return choosePairDuration();
+    case "create-invite": {
+      if (state.session?.capture === "screen") return toast(text("stopBeforeSecrets"), true);
+      const untilUnpaired = sheet.querySelector("#untilUnpaired").checked;
+      invitation = { ...await api("invite", { untilUnpaired }), untilUnpaired, expires: now() + 120000 };
       showInvite();
       break;
+    }
     case "unpair":
       confirmAction(t("unpair"), t("unpairConfirm"), "unpair", () => api("unpair"));
       break;
