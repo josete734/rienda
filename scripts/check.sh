@@ -7,7 +7,7 @@ case "${1:-}" in
   *) echo "Usage: $0 [--audit]" >&2; exit 2 ;;
 esac
 
-unformatted=$(gofmt -l ./*.go scripts/*.go)
+unformatted=$(gofmt -l ./*.go scripts/*.go cmd/rienda-tasks/*.go)
 if [ -n "$unformatted" ]; then
   printf 'Run gofmt on:\n%s\n' "$unformatted" >&2
   exit 1

@@ -68,6 +68,8 @@ Run Rienda where your apps are open. Connect an agent on your other computer ove
 - **Phone pairing** lasts 8 hours by default. Choose **Until unpaired** before creating the QR code to keep the pairing. Closing the tab leaves it paired. Requests and unused QR codes expire after 2 minutes.
 - **Locking the host** on macOS or Windows ends window access and open-ended pairing. Quitting Rienda clears both. On Linux, lock detection depends on the desktop. Stop access manually before leaving.
 
+**Need a job to finish while the Mac is locked?** [Rienda Tasks](docs/tasks.md) is a separate, optional macOS command you build from source. Queue a PDF, run the installed test suite or start an approved Shortcut over stdio. The queue has its own pause control. Personal windows stay locked.
+
 ## What works
 
 Rienda uses Accessibility on macOS, UI Automation on Windows and AT-SPI on Linux. An app has to expose the controls you want to use. Games, custom canvases and elevated windows can be inaccessible. There’s no global mouse, keyboard or shell tool.

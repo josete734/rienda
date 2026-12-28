@@ -68,6 +68,8 @@ Abre Rienda donde tienes las aplicaciones y conecta el agente del otro ordenador
 - **Vinculación del móvil.** Dura 8 horas por defecto. Marca **Hasta desvincular** antes de generar el QR para mantenerla. Cerrar la pestaña conserva el vínculo. Las solicitudes y los QR sin usar caducan en 2 minutos.
 - **Bloqueo del equipo.** En macOS y Windows corta el acceso a la ventana y la vinculación sin límite. Salir de Rienda también cierra ambos. En Linux la detección de bloqueo depende del escritorio. Detén el acceso antes de ausentarte.
 
+**Para dejar encargos con el Mac bloqueado**, instala [Rienda Tasks](docs/tasks.es.md) desde el código fuente. Es una herramienta opcional que genera PDF, ejecuta las pruebas instaladas o inicia un Atajo autorizado. La cola tiene su propio control de pausa y no abre tus ventanas.
+
 ## Compatibilidad
 
 Rienda usa Accesibilidad en macOS, UI Automation en Windows y AT-SPI en Linux. La app tiene que exponer los controles que quieres usar. Algunos juegos, lienzos y ventanas con privilegios pueden quedar fuera. El agente carece de ratón y teclado globales y de acceso a la terminal a través de Rienda.
