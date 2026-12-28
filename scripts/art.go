@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"log"
 	"math"
 	"os"
 	"runtime"
@@ -126,12 +127,23 @@ func main() {
 	height := int((high.y - low.y) / unit)
 	img := image.NewNRGBA(image.Rect(0, 0, resolution, height))
 	var wg sync.WaitGroup
-	count := runtime.NumCPU()
+	count := runtime.GOMAXPROCS(0)
 	for w := range count {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			candidates := make([]int, 0, rings)
 			for y := w; y < height; y += count {
+				// Every subpixel in this row shares the same vertical bounds.
+				// Keep the original order so overlapping strands break ties identically.
+				minY := low.y + float64(y)*unit - radius
+				maxY := low.y + float64(y+1)*unit + radius
+				candidates = candidates[:0]
+				for i, c := range centers {
+					if c.y >= minY && c.y <= maxY {
+						candidates = append(candidates, i)
+					}
+				}
 				for x := range resolution {
 					total := vec{}
 					alpha := 0
@@ -140,7 +152,8 @@ func main() {
 							px := low.x + (float64(x)+(float64(a)+.5)/samp)*unit
 							py := low.y + (float64(y)+(float64(b)+.5)/samp)*unit
 							top, index := -999., -1
-							for i, c := range centers {
+							for _, i := range candidates {
+								c := centers[i]
 								dx, dy := px-c.x, py-c.y
 								d := radius*radius - dx*dx - dy*dy
 								if d < 0 {
@@ -185,8 +198,19 @@ func main() {
 		}()
 	}
 	wg.Wait()
-	f, _ := os.Create("build/cord.png")
-	defer f.Close()
-	png.Encode(f, img)
+	if err := os.MkdirAll("build", 0755); err != nil {
+		log.Fatal(err)
+	}
+	f, err := os.Create("build/cord.png")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := png.Encode(f, img); err != nil {
+		f.Close()
+		log.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		log.Fatal(err)
+	}
 	fmt.Println(resolution, height)
 }
