@@ -12,12 +12,20 @@ Usa el [formulario privado de GitHub](https://github.com/josete734/rienda/securi
 
 - Cada cliente se identifica en `/mcp` con una clave propia. Puede solicitar una tarea cada vez. No puede listar tus ventanas, elegir una, concederse acceso, vincular un móvil ni administrar agentes.
 - Tú revisas la tarea en el equipo o en un móvil vinculado. Solo tu interfaz recibe el código necesario para aprobar. El agente recibe un identificador distinto. Elegir la ventana de prueba no obliga a listar las ventanas reales.
-- Cada permiso vale para una sola ventana y un nivel de acceso. Un permiso nuevo exige otra decisión. Las solicitudes caducan a los dos minutos. El acceso dura como máximo 2, 5, 10 o 15 minutos. Cada lectura o acción correcta reinicia un contador de inactividad de dos minutos dentro de ese límite. Consultar el estado no lo renueva.
-- En solo lectura, los resultados no incluyen referencias que permitan actuar. En modo de control, el agente recibe referencias temporales a los botones y campos compatibles. Una lectura nueva o un cambio enviado invalida las anteriores. Los identificadores nativos no salen del equipo y el destino se vuelve a comprobar antes de cada acción.
+- Cada permiso identifica una ventana, pantalla o imagen y un nivel de acceso. Un permiso nuevo exige otra decisión. Las solicitudes caducan a los dos minutos. El acceso dura como máximo 2, 5, 10 o 15 minutos. Cada lectura o acción correcta reinicia un contador de inactividad de dos minutos dentro de ese límite. Consultar el estado no lo renueva.
+- En solo lectura, los resultados no incluyen referencias que permitan actuar. En modo de control, el agente recibe referencias temporales a los botones, zonas de desplazamiento y campos compatibles. Una lectura nueva o un cambio enviado invalida las anteriores. Los identificadores nativos no salen del equipo y el destino se vuelve a comprobar antes de cada acción.
 - **Detener**, **Pausar**, revocar una clave y las caducidades bloquean las acciones siguientes y descartan los resultados que lleguen tarde. El sistema puede haber enviado ya una operación. Rienda no puede deshacer un clic ni garantizar que otra aplicación lo cancele. Comprueba el resultado antes de repetir.
 - En macOS y Windows, bloquear el equipo, suspenderlo o cambiar de usuario cierra el permiso en curso y rechaza solicitudes nuevas. Al desbloquearlo se vuelven a aceptar, pero no se recupera ningún permiso. Si habías pausado Rienda tú, sigue en pausa.
 - La prueba incluida no usa ningún agente ni ninguna ventana real. Termina en cuanto un agente real solicita acceso.
 - El texto de la tarea es lo que el agente dice que va a hacer. Rienda no lo interpreta ni demuestra que sus acciones se ajusten a él. No des por buena una solicitud ni el contenido compartido sin revisarlos. Un documento puede contener instrucciones pensadas para engañar a un modelo.
+
+
+## Capturas
+
+- Solo el panel local puede aprobar imágenes. El móvil puede rechazar la solicitud o detener el acceso. El modo visual no concede acceso a los controles. En una sesión de ventana, las capturas requieren una casilla adicional.
+- **Los píxeles no se censuran.** El filtrado de accesibilidad no protege el contenido de una foto. Una pantalla puede mostrar avisos, otras ventanas y datos privados. Elige una imagen fija siempre que sea suficiente. Revisa toda la fuente y evita mostrar claves mientras compartes.
+- El modo en directo permite capturas sucesivas hasta que vence el permiso. En Windows y Linux el navegador mantiene una pista local de vídeo mientras eliges o compartes la fuente. Solo se entrega una imagen por petición del agente. En macOS se usa ScreenCaptureKit. Las capturas de ventana con control en Windows usan PrintWindow.
+- La foto fija queda en memoria durante la sesión. Rienda vuelve a codificar los píxeles en JPEG y no guarda un archivo ni adjunta la imagen a Actividad. El cliente y el proveedor del modelo pueden conservar su propia copia. Detener no borra lo ya entregado.
 
 ## Dónde van los datos
 

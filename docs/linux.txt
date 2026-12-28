@@ -7,6 +7,8 @@ Reopen the program to return to the dashboard. Use Settings > Quit to stop it.
 Native window support requires the system Python 3, AT-SPI 2 and a desktop
 with accessibility enabled. A private Tailscale network is optional.
 
+For images, use visual mode and review the preview. Keep the panel open for live screenshots.
+
 Rienda para Linux
 
 Extrae la carpeta completa y ejecuta ./rienda en una sesión gráfica.
@@ -15,5 +17,8 @@ Vuelve a ejecutar el programa para abrir el panel. Para salir, usa Ajustes.
 
 Las ventanas nativas requieren Python 3 del sistema, AT-SPI 2 y un escritorio
 con accesibilidad activada. La red privada de Tailscale es opcional.
+
+Para compartir imágenes usa el modo visual y revisa la vista previa.
+Deja el panel abierto para las capturas en directo.
 
 https://github.com/josete734/rienda
