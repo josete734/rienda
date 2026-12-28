@@ -220,11 +220,14 @@ function sessionHero(s) {
     : s.pad
     ? t(s.pad.on ? "lightOn" : "lightOff")
     : esc(s.app);
+  const practiceNote = !phone && s.pad?.text
+    ? `<br><strong>${t("practiceNote")}</strong> · <bdi>${esc(shortNote(s.pad.text))}</bdi>`
+    : "";
   const note = !s.mode
     ? task
     : s.practice
     ? t(s.mode === "read" ? "practiceOnly" : "practiceDone")
-    : `<strong>${esc(s.agent)}</strong> · ${t(s.mode)}<br>${task}${s.capture ? "<br>" + t("shotCount", s.shots) : ""}`;
+    : `<strong>${esc(s.agent)}</strong> · ${t(s.mode)}<br>${task}${practiceNote}${s.capture ? "<br>" + t("shotCount", s.shots) : ""}`;
   const actions = !s.mode
     ? btn("review", "review", "eye", "dark") + btn("decline", "decline", "", "outline")
     : btn("stop", s.practice ? "endPractice" : "stop", "stop", "danger") +
@@ -239,6 +242,11 @@ function sessionHero(s) {
     <span class="timer" title="${t("remaining")}">${
     icon("time", 14)
   }<span data-countdown></span></span></section>`;
+}
+
+function shortNote(value) {
+  const chars = Array.from(value);
+  return chars.length <= 60 ? value : chars.slice(0, 60).join("") + "…";
 }
 
 function permissions() {
@@ -270,12 +278,12 @@ function permissions() {
 }
 
 const recipes = [
-  ["photo", "chartTitle", "chartPrompt", "visual"],
-  ["eye", "compareTitle", "comparePrompt", "visual"],
+  ["plus", "taskTitle", "taskPrompt", "control"],
+  ["cursor", "draftTitle", "draftPrompt", "control"],
   ["bulb", "lightTitle", "lightPrompt", "control"],
   ["activity", "sumTitle", "sumPrompt", "read"],
-  ["cursor", "draftTitle", "draftPrompt", "control"],
   ["desktop", "guideTitle", "guidePrompt", "read"],
+  ["photo", "compareTitle", "comparePrompt", "visual"],
 ];
 function examples() {
   const links = recipes.map(([art, title, prompt, mode], index) =>
@@ -939,9 +947,13 @@ async function act(button) {
   if (action.startsWith("limit-")) return updatePrefs({ minutes: Number(action.slice(6)) });
   if (action.startsWith("theme-")) return updatePrefs({ theme: action.slice(6) });
   if (action.startsWith("mode-")) {
+    // Keep the separate image opt-in in place only for this window and request.
     selectedMode = action.slice(5);
-    showReview(false);
-    focusOn(sheet.querySelector('[data-action="' + action + '"]'));
+    for (const option of sheet.querySelectorAll(".permission-modes button")) {
+      option.setAttribute("aria-pressed", String(option === button));
+    }
+    sheet.querySelector(".mode-detail p").textContent = text(selectedMode === "control" ? "controlDesc" : "readDesc");
+    focusOn(button);
     return;
   }
   switch (action) {
@@ -1072,6 +1084,7 @@ async function act(button) {
       await loadWindows();
       break;
     case "pick": {
+      if (offered[+button.dataset.index].id === selected) return;
       const old = sheet.querySelector(".window-list").scrollTop;
       selected = offered[+button.dataset.index].id;
       showReview(false);

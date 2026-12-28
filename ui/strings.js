@@ -5,12 +5,18 @@ const words = {
   examples: ["Ejemplos", "Examples"],
   ideasIntro: ["Copia una tarea y pégala en tu agente. Cada ejemplo incluye una indicación para cerrar el acceso.", "Copy a task into your agent. Every example includes a reminder to end access."],
   copyPrompt: ["Copiar tarea", "Copy task"],
-  chartTitle: ["Interpretar un gráfico", "Explain a chart"],
-  chartPrompt: ["Usa Rienda en modo visual. Haz una captura del gráfico que compartiré, identifica el mayor cambio y dime qué cifras lo explican. Si algo no se lee, pide un recorte.", "Use Rienda in visual mode. Take a screenshot of the chart I share, identify the largest change and explain it with numbers. Request a crop if labels are hard to read."],
+  taskTitle: ["Añadir una tarea a mi lista", "Add a task to my list"],
+  taskPrompt: [
+    "Pide control con Rienda. En mi lista local, añade «Revisar el presupuesto» solo si falta y el campo Nueva tarea está vacío. Vuelve a leer, pulsa Añadir una vez y comprueba que aparece en la lista.",
+    "Request control with Rienda. In my local list, add “Review the budget” only if it’s missing and the New task field is empty. Read again, press Add once and check that the task is listed.",
+  ],
   compareTitle: ["Revisar una interfaz", "Review an interface"],
   comparePrompt: ["Usa Rienda en modo visual. Revisa la primera captura y espera a que yo cambie el tamaño de la ventana. Si he permitido capturas en directo, compara otra y señala qué se corta.", "Use Rienda in visual mode. Inspect one screenshot and wait for me to resize the window. If I enabled live screenshots, compare a second one and flag anything clipped."],
-  lightTitle: ["Probar el control con la luz", "Test control with the light"],
-  lightPrompt: ["Pide control con capturas en Rienda. En la ventana de prueba busca Light y enciéndela si está apagada. Verifica el cambio y, si lo he permitido, enséñame la captura.", "Request control with screenshots in Rienda. In the practice window, find Light and turn it on if off. Verify the change and show me a screenshot if allowed."],
+  lightTitle: ["Escribir y pulsar en la ventana de prueba", "Type and click in the practice window"],
+  lightPrompt: [
+    "Pide control con Rienda. Solo en la ventana de prueba, escribe «Todo listo» en Note, vuelve a leer y pulsa Light si está apagada. Comprueba el texto y la luz.",
+    "Request control with Rienda. In the practice window only, write “Ready” in Note, read again and press Light if it’s off. Check both the text and the light.",
+  ],
   sumTitle: ["Sumar una lista", "Total a list"],
   sumPrompt: ["Pide solo lectura en Rienda. Lee la lista de compra que elija, suma los precios y avisa si faltan importes o si el texto está cortado.", "Request read-only access in Rienda. Read the shopping list I select, total the prices and flag missing amounts or truncated text."],
   draftTitle: ["Corregir un título", "Fix a title"],
@@ -45,8 +51,8 @@ const words = {
   settings: ["Ajustes", "Settings"],
   help: ["Cómo funciona", "How it works"],
   helpLong: [
-    "Rienda conecta tu agente con una ventana o una imagen. Cada tarea necesita tu permiso.",
-    "Rienda connects your agent to a window or an image. Each task needs your permission.",
+    "Tu agente puede escribir, pulsar botones y comprobar el resultado en la ventana que elijas. Tú autorizas cada tarea.",
+    "Your agent can type, press buttons and check the result in a window you choose. You approve each task.",
   ],
   helpOne: ["Conecta tu agente", "Connect your agent"],
   helpOneBody: [
@@ -70,15 +76,15 @@ const words = {
   closed: ["Sin acceso activo", "No active access"],
   active: ["Compartiendo", "Sharing"],
   pending: ["Solicitud pendiente", "Request pending"],
-  idleTitle: ["Tú tienes el control.", "You’re in control."],
+  idleTitle: ["Deja los clics a tu agente.", "Let your agent do the clicking."],
   idleIntro: [
-    "Elige qué puede ver tu agente, qué ventana puede usar y durante cuánto tiempo.",
-    "Choose what your agent can see, which window it can use and for how long.",
+    "Conecta tu agente de IA para que escriba y pulse botones por ti. Tú eliges la ventana y el tiempo de acceso.",
+    "Connect your AI agent to type and press buttons for you. You choose the window and how long it has access.",
   ],
-  readyTitle: ["Todo en privado.", "Your desktop is private."],
+  readyTitle: ["¿Qué le encargas?", "What’s the task?"],
   readyIntro: [
-    "Pide una tarea a tu agente. Cuando solicite acceso, podrás elegir qué ventana compartir.",
-    "Give your agent a task. When it requests access, you’ll choose which window to share.",
+    "Pide a tu agente que añada una tarea o corrija un título. Cuando solicite acceso, elige la ventana y los permisos.",
+    "Ask your agent to add a task or fix a title. When it requests access, choose the window and permissions.",
   ],
   pauseTitle: ["Acceso en pausa.", "Access paused."],
   pauseText: [
@@ -97,6 +103,7 @@ const words = {
   practice: ["Probar", "Try it"],
   practiceFull: ["Probar sin agente", "Try without an agent"],
   practiceLabel: ["Prueba de Rienda", "Rienda practice"],
+  practiceNote: ["Nota de prueba", "Practice note"],
   practiceTask: ["Encender una luz en la ventana de prueba.", "Turn on a light in the practice window."],
   practiceRead: ["Leer el estado de la luz de prueba.", "Read the practice light’s status."],
   practiceSafe: [
